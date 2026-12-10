@@ -1,0 +1,252 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "./App";
+
+function makeJwt(payload) {
+  const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const body = btoa(JSON.stringify(payload));
+  return `${header}.${body}.fakesig`;
+}
+
+function jsonResponse(data, status = 200) {
+  return Promise.resolve({
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => Promise.resolve(data),
+  });
+}
+
+describe("Auth and Events frontend flows", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("allows a user to register and shows duplicate-email errors", async () => {
+    const user = userEvent.setup();
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse(
+          { id: 1, email: "alice@example.com", role: "user" },
+          201
+        )
+      )
+      .mockImplementationOnce(() =>
+        jsonResponse({ detail: "Email already registered" }, 409)
+      );
+
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
+    await user.type(screen.getByLabelText(/email/i), "alice@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/auth/register",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            email: "alice@example.com",
+            password: "StrongPassword123",
+          }),
+        })
+      );
+    });
+    expect(
+      await screen.findByText(/account created|registered/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^register$/i }));
+    await user.clear(screen.getByLabelText(/email/i));
+    await user.type(screen.getByLabelText(/email/i), "alice@example.com");
+    await user.clear(screen.getByLabelText(/password/i));
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(
+      await screen.findByText(/email already registered/i)
+    ).toBeInTheDocument();
+  });
+
+  it("shows 401 error when login credentials are invalid", async () => {
+    const user = userEvent.setup();
+    globalThis.fetch.mockImplementationOnce(() =>
+      jsonResponse({ detail: "Invalid email or password" }, 401)
+    );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "wrong@example.com");
+    await user.type(screen.getByLabelText(/password/i), "WrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/invalid email or password/i)
+    ).toBeInTheDocument();
+  });
+
+  it("logs in a normal user, lists upcoming events, hides admin form, and logs out", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const upcomingEvents = [
+      {
+        id: 10,
+        event_code: "EVT-001",
+        name: "Python Summit",
+        venue: "Grand Hall",
+        category: "Conference",
+        starts_at: "2027-05-15T18:30:00Z",
+        ticket_price: "49.99",
+        seats_available: 150,
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(upcomingEvents, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText("Python Summit")).toBeInTheDocument();
+    expect(screen.getByText(/EVT-001/)).toBeInTheDocument();
+    expect(screen.getByText(/Grand Hall/)).toBeInTheDocument();
+    expect(screen.getByText(/49\.99/)).toBeInTheDocument();
+    expect(screen.getByText(/150/)).toBeInTheDocument();
+
+    expect(globalThis.fetch).toHaveBeenNthCalledWith(
+      2,
+      "/api/events",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${userToken}`,
+        }),
+      })
+    );
+
+    expect(
+      screen.queryByRole("heading", { name: /create event/i })
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /log out/i }));
+    expect(
+      await screen.findByRole("button", { name: /sign in/i })
+    ).toBeInTheDocument();
+  });
+
+  it("shows empty state when no upcoming events exist", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/no upcoming events/i)
+    ).toBeInTheDocument();
+  });
+
+  it("allows an admin to create an event and shows duplicate event_code errors", async () => {
+    const user = userEvent.setup();
+    const adminToken = makeJwt({ sub: "1", role: "admin", exp: 9999999999 });
+    const createdEvent = {
+      id: 22,
+      event_code: "CONF-2027",
+      name: "React Conf",
+      venue: "Main Arena",
+      category: "Tech",
+      starts_at: "2027-07-20T14:00:00.000Z",
+      ticket_price: "75.00",
+      seats_available: 300,
+    };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: adminToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200))
+      .mockImplementationOnce(() => jsonResponse(createdEvent, 201))
+      .mockImplementationOnce(() => jsonResponse([createdEvent], 200))
+      .mockImplementationOnce(() =>
+        jsonResponse(
+          { detail: "Event with event_code 'CONF-2027' already exists" },
+          409
+        )
+      );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "AdminPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(
+      await screen.findByRole("heading", { name: /create event/i })
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/event code/i), "CONF-2027");
+    await user.type(screen.getByLabelText(/^name$/i), "React Conf");
+    await user.type(screen.getByLabelText(/venue/i), "Main Arena");
+    await user.type(screen.getByLabelText(/category/i), "Tech");
+    await user.type(screen.getByLabelText(/starts at/i), "2027-07-20T14:00");
+    await user.type(screen.getByLabelText(/ticket price/i), "75.00");
+    await user.type(screen.getByLabelText(/seats available/i), "300");
+    await user.click(screen.getByRole("button", { name: /create event/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${adminToken}`,
+          }),
+        })
+      );
+    });
+
+    const postCall = globalThis.fetch.mock.calls.find(
+      ([url, opts]) => url === "/api/events" && opts?.method === "POST"
+    );
+    const sentBody = JSON.parse(postCall[1].body);
+    expect(sentBody.starts_at).toMatch(/(Z|[+-]\d{2}:\d{2})$/);
+    expect(sentBody.seats_available).toBe(300);
+
+    expect(await screen.findByText("React Conf")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/event code/i), "CONF-2027");
+    await user.type(screen.getByLabelText(/^name$/i), "React Conf");
+    await user.type(screen.getByLabelText(/venue/i), "Main Arena");
+    await user.type(screen.getByLabelText(/category/i), "Tech");
+    await user.type(screen.getByLabelText(/starts at/i), "2027-07-20T14:00");
+    await user.type(screen.getByLabelText(/ticket price/i), "75.00");
+    await user.type(screen.getByLabelText(/seats available/i), "300");
+    await user.click(screen.getByRole("button", { name: /create event/i }));
+
+    expect(
+      await screen.findByText(/already exists/i)
+    ).toBeInTheDocument();
+  });
+});
