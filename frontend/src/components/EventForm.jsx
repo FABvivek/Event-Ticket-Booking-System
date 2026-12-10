@@ -95,16 +95,21 @@ export default function EventForm({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-slate-900">
-          {editingEvent ? "Edit Event" : "Create Event"}
-        </h2>
+    <section className="rounded-2xl border border-indigo-200/80 bg-white p-6 shadow-sm">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <span className="inline-block rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+            Admin Studio
+          </span>
+          <h2 className="mt-1 text-lg font-bold text-slate-900">
+            {editingEvent ? "Edit Event" : "Create Event"}
+          </h2>
+        </div>
         {editingEvent && (
           <button
             type="button"
             onClick={onCancelEdit}
-            className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            className="focus-ring rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
           >
             Cancel
           </button>
@@ -114,7 +119,7 @@ export default function EventForm({
       {error && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+          className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-800"
         >
           {error}
         </div>
@@ -124,7 +129,7 @@ export default function EventForm({
         <div>
           <label
             htmlFor="event-code"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Event Code
           </label>
@@ -135,14 +140,14 @@ export default function EventForm({
             value={form.eventCode}
             onChange={updateField("eventCode")}
             placeholder="CONF-2027"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-name"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Name
           </label>
@@ -153,14 +158,14 @@ export default function EventForm({
             value={form.name}
             onChange={updateField("name")}
             placeholder="React Conf"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-venue"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Venue
           </label>
@@ -171,14 +176,14 @@ export default function EventForm({
             value={form.venue}
             onChange={updateField("venue")}
             placeholder="Main Arena"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-category"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Category
           </label>
@@ -189,14 +194,14 @@ export default function EventForm({
             value={form.category}
             onChange={updateField("category")}
             placeholder="Tech"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-starts-at"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Starts At
           </label>
@@ -206,14 +211,14 @@ export default function EventForm({
             required
             value={form.startsAt}
             onChange={updateField("startsAt")}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-ticket-price"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Ticket Price
           </label>
@@ -226,14 +231,14 @@ export default function EventForm({
             value={form.ticketPrice}
             onChange={updateField("ticketPrice")}
             placeholder="49.99"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
         <div>
           <label
             htmlFor="event-seats"
-            className="mb-1 block text-sm font-medium text-slate-700"
+            className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
           >
             Seats Available
           </label>
@@ -246,7 +251,7 @@ export default function EventForm({
             value={form.seatsAvailable}
             onChange={updateField("seatsAvailable")}
             placeholder="150"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -254,9 +259,15 @@ export default function EventForm({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+            className="focus-ring w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {editingEvent ? "Update Event" : "Create Event"}
+            {submitting
+              ? editingEvent
+                ? "Updating..."
+                : "Creating..."
+              : editingEvent
+                ? "Update Event"
+                : "Create Event"}
           </button>
         </div>
       </form>

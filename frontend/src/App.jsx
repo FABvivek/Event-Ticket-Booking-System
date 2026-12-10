@@ -248,137 +248,189 @@ function AppShell() {
   };
 
   return (
-    <main className="mx-auto max-w-4xl p-6">
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <h1 className="text-2xl font-bold text-slate-900">
-          Event Ticket Booking System
-        </h1>
-        {token && (
-          <div className="flex flex-wrap items-center gap-3">
-            <nav className="flex gap-1 rounded-lg bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => handleSwitchRoute("/")}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                  !isBookingsRoute
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Events
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchRoute("/bookings")}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                  isBookingsRoute
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                My Bookings
-              </button>
-            </nav>
-            <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-slate-700">
-              {claims?.role || "user"}
-            </span>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+    <div className="min-h-screen bg-slate-50">
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm"
             >
-              Log Out
-            </button>
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                <path d="M13 5v2" />
+                <path d="M13 17v2" />
+                <path d="M13 11v2" />
+              </svg>
+            </span>
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+              Event Ticket Booking System
+            </h1>
           </div>
-        )}
+
+          {token && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <nav
+                aria-label="Primary navigation"
+                className="flex gap-1 rounded-xl bg-slate-100 p-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRoute("/")}
+                  className={`focus-ring rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    !isBookingsRoute
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Events
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRoute("/bookings")}
+                  className={`focus-ring rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    isBookingsRoute
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  My Bookings
+                </button>
+              </nav>
+              <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                {claims?.role || "user"}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="focus-ring rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 sm:text-sm"
+              >
+                Log Out
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
-      {!token ? (
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              <AuthForm
-                mode="login"
-                notice={authNotice}
-                onSwitchMode={handleSwitchAuthMode}
-                onLoginSuccess={handleLoginSuccess}
-              />
-            }
-          />
-          <Route
-            path="/register"
-            element={
-              <AuthForm
-                mode="register"
-                onSwitchMode={handleSwitchAuthMode}
-                onRegisterSuccess={handleRegisterSuccess}
-              />
-            }
-          />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
-      ) : (
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <div className="space-y-8">
-                {isAdmin && (
-                  <EventForm
-                    token={token}
-                    editingEvent={editingEvent}
-                    onCancelEdit={() => setEditingEvent(null)}
-                    onEventSaved={handleEventSaved}
-                  />
-                )}
-                <EventSearchForm
-                  onSearch={handleSearch}
-                  onReset={handleResetSearch}
-                  loading={loadingEvents}
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+        {!token ? (
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                <AuthForm
+                  mode="login"
+                  notice={authNotice}
+                  onSwitchMode={handleSwitchAuthMode}
+                  onLoginSuccess={handleLoginSuccess}
                 />
-                <section>
-                  <h2 className="mb-4 text-xl font-semibold text-slate-900">
-                    Upcoming Events
-                  </h2>
-                  <EventsList
-                    events={events}
+              }
+            />
+            <Route
+              path="/register"
+              element={
+                <AuthForm
+                  mode="register"
+                  onSwitchMode={handleSwitchAuthMode}
+                  onRegisterSuccess={handleRegisterSuccess}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        ) : (
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <div className="space-y-6">
+                  <section className="rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-6 text-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-100">
+                          Live Box Office
+                        </p>
+                        <p className="mt-1 text-xl font-bold sm:text-2xl">
+                          Find your next unforgettable live experience
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white/15 px-4 py-2 text-right backdrop-blur-sm">
+                        <p className="text-xs text-indigo-100">
+                          Upcoming Events
+                        </p>
+                        <p className="text-xl font-bold">{events.length}</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  {isAdmin && (
+                    <EventForm
+                      token={token}
+                      editingEvent={editingEvent}
+                      onCancelEdit={() => setEditingEvent(null)}
+                      onEventSaved={handleEventSaved}
+                    />
+                  )}
+
+                  <EventSearchForm
+                    onSearch={handleSearch}
+                    onReset={handleResetSearch}
                     loading={loadingEvents}
-                    error={eventsError}
-                    isAdmin={isAdmin}
-                    onEdit={setEditingEvent}
-                    onDelete={handleDeleteEvent}
-                    onBook={handleBookEvent}
-                    onAddSeats={handleAddSeats}
-                    actionError={actionError}
-                    actionNotice={actionNotice}
-                    deletingId={deletingId}
-                    bookingId={bookingId}
-                    addingSeatsId={addingSeatsId}
+                  />
+
+                  <section>
+                    <h2 className="mb-4 text-xl font-bold text-slate-900">
+                      Upcoming Events
+                    </h2>
+                    <EventsList
+                      events={events}
+                      loading={loadingEvents}
+                      error={eventsError}
+                      isAdmin={isAdmin}
+                      onEdit={setEditingEvent}
+                      onDelete={handleDeleteEvent}
+                      onBook={handleBookEvent}
+                      onAddSeats={handleAddSeats}
+                      actionError={actionError}
+                      actionNotice={actionNotice}
+                      onDismissNotice={() => setActionNotice("")}
+                      onDismissError={() => setActionError("")}
+                      deletingId={deletingId}
+                      bookingId={bookingId}
+                      addingSeatsId={addingSeatsId}
+                    />
+                  </section>
+                </div>
+              }
+            />
+            <Route
+              path="/bookings"
+              element={
+                <section>
+                  <h2 className="mb-4 text-xl font-bold text-slate-900">
+                    My Bookings
+                  </h2>
+                  <MyBookingsList
+                    bookings={myBookings}
+                    loading={loadingBookings}
+                    error={bookingsError}
                   />
                 </section>
-              </div>
-            }
-          />
-          <Route
-            path="/bookings"
-            element={
-              <section>
-                <h2 className="mb-4 text-xl font-semibold text-slate-900">
-                  My Bookings
-                </h2>
-                <MyBookingsList
-                  bookings={myBookings}
-                  loading={loadingBookings}
-                  error={bookingsError}
-                />
-              </section>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      )}
-    </main>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        )}
+      </main>
+    </div>
   );
 }
 

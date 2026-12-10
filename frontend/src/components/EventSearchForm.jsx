@@ -32,12 +32,39 @@ export default function EventSearchForm({
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold text-slate-900">
-        Search Events
-      </h2>
+    <section
+      aria-label="Search events"
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+    >
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"
+          >
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
+          <h2 className="text-base font-semibold text-slate-900">
+            Search Events
+          </h2>
+        </div>
+      </div>
 
-      <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <form
+        onSubmit={handleSubmit}
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <div>
           <label
             htmlFor="search-name"
@@ -51,7 +78,7 @@ export default function EventSearchForm({
             value={filters.name}
             onChange={updateField("name")}
             placeholder="Event name..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -68,7 +95,7 @@ export default function EventSearchForm({
             value={filters.venue}
             onChange={updateField("venue")}
             placeholder="Filter by venue..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -85,7 +112,7 @@ export default function EventSearchForm({
             value={filters.category}
             onChange={updateField("category")}
             placeholder="Filter by category..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -101,7 +128,7 @@ export default function EventSearchForm({
             type="date"
             value={filters.date_from}
             onChange={updateField("date_from")}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400"
           />
         </div>
 
@@ -117,7 +144,7 @@ export default function EventSearchForm({
             type="date"
             value={filters.date_to}
             onChange={updateField("date_to")}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition hover:border-slate-400"
           />
         </div>
 
@@ -136,7 +163,7 @@ export default function EventSearchForm({
             value={filters.min_price}
             onChange={updateField("min_price")}
             placeholder="0.00"
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -155,7 +182,7 @@ export default function EventSearchForm({
             value={filters.max_price}
             onChange={updateField("max_price")}
             placeholder="500.00"
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="focus-ring w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-400"
           />
         </div>
 
@@ -163,7 +190,7 @@ export default function EventSearchForm({
           <button
             type="submit"
             disabled={loading}
-            className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+            className="focus-ring flex-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Search
           </button>
@@ -171,7 +198,7 @@ export default function EventSearchForm({
             type="button"
             disabled={loading}
             onClick={handleReset}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
+            className="focus-ring rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Reset
           </button>
