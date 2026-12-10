@@ -648,7 +648,7 @@ describe("Auth and Events frontend flows", () => {
     await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
-    expect(await screen.findByText(/sold out/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^sold out$/i)).toBeInTheDocument();
     const bookButtons = screen.getAllByRole("button", { name: /^book$/i });
     expect(bookButtons[1]).toBeDisabled();
 

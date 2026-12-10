@@ -34,7 +34,9 @@ export default function App() {
   const [eventsError, setEventsError] = useState("");
   const [editingEvent, setEditingEvent] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [bookingId, setBookingId] = useState(null);
   const [activeFilters, setActiveFilters] = useState(null);
 
   const claims = decodeJwtPayload(token);
@@ -47,7 +49,9 @@ export default function App() {
     setEventsError("");
     setEditingEvent(null);
     setActionError("");
+    setActionNotice("");
     setDeletingId(null);
+    setBookingId(null);
     setActiveFilters(null);
   }, []);
 
@@ -90,11 +94,13 @@ export default function App() {
   const handleEventSaved = async () => {
     setEditingEvent(null);
     setActionError("");
+    setActionNotice("");
     await loadEvents();
   };
 
   const handleDeleteEvent = async (eventId) => {
     setActionError("");
+    setActionNotice("");
     setDeletingId(eventId);
     try {
       await apiRequest(`/api/events/${eventId}`, {
@@ -116,12 +122,43 @@ export default function App() {
     }
   };
 
+  const handleBookEvent = async (eventItem, tickets) => {
+    setActionError("");
+    setActionNotice("");
+    setBookingId(eventItem.id);
+    try {
+      const booking = await apiRequest(`/api/events/${eventItem.id}/book`, {
+        method: "POST",
+        token,
+        body: { tickets },
+      });
+      setActionNotice(
+        `Booked ${booking.tickets} ticket(s) for ${eventItem.name} — Total: $${booking.total_price}`
+      );
+      await loadEvents();
+      return true;
+    } catch (err) {
+      if (err.status === 401) {
+        handleLogout();
+        return false;
+      }
+      setActionError(err.message);
+      return false;
+    } finally {
+      setBookingId(null);
+    }
+  };
+
   const handleSearch = async (filters) => {
+    setActionError("");
+    setActionNotice("");
     setActiveFilters(filters);
     await loadEvents(filters);
   };
 
   const handleResetSearch = async () => {
+    setActionError("");
+    setActionNotice("");
     setActiveFilters(null);
     await loadEvents(null);
   };
@@ -176,8 +213,11 @@ export default function App() {
               isAdmin={isAdmin}
               onEdit={setEditingEvent}
               onDelete={handleDeleteEvent}
+              onBook={handleBookEvent}
               actionError={actionError}
+              actionNotice={actionNotice}
               deletingId={deletingId}
+              bookingId={bookingId}
             />
           </section>
         </div>
