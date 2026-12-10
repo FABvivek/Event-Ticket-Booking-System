@@ -41,6 +41,7 @@ function AppShell() {
   const location = useLocation();
 
   const [token, setToken] = useState(() => getStoredToken());
+  const [authNotice, setAuthNotice] = useState("");
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState("");
@@ -73,7 +74,8 @@ function AppShell() {
     setBookingId(null);
     setAddingSeatsId(null);
     setActiveFilters(null);
-    navigate("/");
+    setAuthNotice("");
+    navigate("/login");
   }, [navigate]);
 
   useEffect(() => {
@@ -130,8 +132,19 @@ function AppShell() {
 
   const handleLoginSuccess = (newToken) => {
     storeToken(newToken);
+    setAuthNotice("");
     setToken(newToken);
     navigate("/");
+  };
+
+  const handleSwitchAuthMode = (nextMode) => {
+    setAuthNotice("");
+    navigate(nextMode === "register" ? "/register" : "/login");
+  };
+
+  const handleRegisterSuccess = () => {
+    setAuthNotice("Account created! You can now sign in.");
+    navigate("/login");
   };
 
   const handleSwitchRoute = async (path) => {
@@ -283,10 +296,27 @@ function AppShell() {
       {!token ? (
         <Routes>
           <Route
-            path="/"
-            element={<AuthForm onLoginSuccess={handleLoginSuccess} />}
+            path="/login"
+            element={
+              <AuthForm
+                mode="login"
+                notice={authNotice}
+                onSwitchMode={handleSwitchAuthMode}
+                onLoginSuccess={handleLoginSuccess}
+              />
+            }
           />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route
+            path="/register"
+            element={
+              <AuthForm
+                mode="register"
+                onSwitchMode={handleSwitchAuthMode}
+                onRegisterSuccess={handleRegisterSuccess}
+              />
+            }
+          />
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       ) : (
         <Routes>

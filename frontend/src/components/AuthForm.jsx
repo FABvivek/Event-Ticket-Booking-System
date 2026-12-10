@@ -1,27 +1,28 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { apiRequest } from "../lib/api";
 
-export default function AuthForm({ onLoginSuccess }) {
-  const [mode, setMode] = useState("login");
+export default function AuthForm({
+  mode = "login",
+  notice = "",
+  onSwitchMode,
+  onRegisterSuccess,
+  onLoginSuccess,
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const switchMode = (nextMode) => {
-    setMode(nextMode);
+  useEffect(() => {
     setShowPassword(false);
     setError("");
-    setNotice("");
-  };
+  }, [mode]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
-    setNotice("");
     setSubmitting(true);
 
     try {
@@ -33,8 +34,7 @@ export default function AuthForm({ onLoginSuccess }) {
         });
         setPassword("");
         setShowPassword(false);
-        setMode("login");
-        setNotice("Account created! You can now sign in.");
+        onRegisterSuccess?.();
       } else {
         const data = await apiRequest("/api/auth/login", {
           method: "POST",
@@ -55,7 +55,7 @@ export default function AuthForm({ onLoginSuccess }) {
       <div className="mb-6 flex gap-2 rounded-lg bg-slate-100 p-1">
         <button
           type="button"
-          onClick={() => switchMode("login")}
+          onClick={() => onSwitchMode?.("login")}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             mode === "login"
               ? "bg-white text-slate-900 shadow-sm"
@@ -66,7 +66,7 @@ export default function AuthForm({ onLoginSuccess }) {
         </button>
         <button
           type="button"
-          onClick={() => switchMode("register")}
+          onClick={() => onSwitchMode?.("register")}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             mode === "register"
               ? "bg-white text-slate-900 shadow-sm"
@@ -99,7 +99,7 @@ export default function AuthForm({ onLoginSuccess }) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div>
           <label
             htmlFor="auth-email"
