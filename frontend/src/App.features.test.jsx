@@ -544,4 +544,121 @@ describe("Auth and Events frontend flows", () => {
       await screen.findByText(/date_from must not be after date_to/i)
     ).toBeInTheDocument();
   });
+
+  it("allows a logged-in user to book tickets, shows confirmation, and refreshes seats", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const initialEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 10,
+    };
+    const updatedEvent = { ...initialEvent, seats_available: 7 };
+    const bookingResponse = {
+      id: 1,
+      user_id: 2,
+      event_id: 10,
+      tickets: 3,
+      total_price: "149.97",
+      booked_at: "2026-12-11T00:00:00Z",
+      status: "confirmed",
+    };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([initialEvent], 200))
+      .mockImplementationOnce(() => jsonResponse(bookingResponse, 201))
+      .mockImplementationOnce(() => jsonResponse([updatedEvent], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    const ticketsInput = await screen.findByLabelText(/tickets/i);
+    await user.clear(ticketsInput);
+    await user.type(ticketsInput, "3");
+    await user.click(screen.getByRole("button", { name: /^book$/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events/10/book",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${userToken}`,
+          }),
+          body: JSON.stringify({ tickets: 3 }),
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText(/booked 3 ticket\(s\).*149\.97/i)
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/7 seats available/i)).toBeInTheDocument();
+  });
+
+  it("displays booking error when booking fails and disables sold out events", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const limitedEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 4,
+    };
+    const soldOutEvent = {
+      id: 11,
+      event_code: "EVT-002",
+      name: "Sold Out Show",
+      venue: "Small Club",
+      category: "Music",
+      starts_at: "2027-05-20T18:30:00Z",
+      ticket_price: "25.00",
+      seats_available: 0,
+    };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() =>
+        jsonResponse([limitedEvent, soldOutEvent], 200)
+      )
+      .mockImplementationOnce(() =>
+        jsonResponse({ detail: "Only 4 seats available" }, 409)
+      );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText(/sold out/i)).toBeInTheDocument();
+    const bookButtons = screen.getAllByRole("button", { name: /^book$/i });
+    expect(bookButtons[1]).toBeDisabled();
+
+    const ticketsInputs = screen.getAllByLabelText(/tickets/i);
+    await user.clear(ticketsInputs[0]);
+    await user.type(ticketsInputs[0], "5");
+    await user.click(bookButtons[0]);
+
+    expect(
+      await screen.findByText(/only 4 seats available/i)
+    ).toBeInTheDocument();
+  });
 });
