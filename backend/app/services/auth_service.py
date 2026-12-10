@@ -42,3 +42,20 @@ class AuthService:
             raise InvalidCredentialsError("Invalid email or password")
 
         return create_access_token(subject=str(user.id), role=user.role)
+
+    def ensure_admin(self, *, email: str, password: str) -> User:
+        """Create an admin user or promote an existing user idempotently."""
+        normalized_email = email.strip().lower()
+        if not normalized_email or not password:
+            raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be set")
+
+        existing_user = self.user_repo.get_by_email(normalized_email)
+        if existing_user is None:
+            return self.user_repo.create(
+                email=normalized_email,
+                hashed_password=hash_password(password),
+                role="admin",
+            )
+        if existing_user.role != "admin":
+            return self.user_repo.update_role(existing_user, "admin")
+        return existing_user

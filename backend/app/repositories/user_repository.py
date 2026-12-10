@@ -26,3 +26,10 @@ class UserRepository:
         self.db.commit()
         self.db.refresh(user)
         return user
+
+    def update_role(self, user: User, role: str) -> User:
+        """Update a user's role and persist the change."""
+        user.role = role
+        self.db.commit()
+        self.db.refresh(user)
+        return user
