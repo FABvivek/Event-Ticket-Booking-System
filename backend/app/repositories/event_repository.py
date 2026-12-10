@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.booking import Booking
@@ -97,3 +98,39 @@ class EventRepository:
             .order_by(Event.starts_at.asc())
             .all()
         )
+
+    def search_upcoming(
+        self,
+        *,
+        now: datetime,
+        name: str | None = None,
+        venue: str | None = None,
+        category: str | None = None,
+        starts_from: datetime | None = None,
+        starts_before: datetime | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        """Search upcoming events using database-level filters."""
+        query = self.db.query(Event).filter(Event.starts_at > now)
+
+        if name is not None:
+            query = query.filter(
+                func.lower(Event.name).contains(name.lower(), autoescape=True)
+            )
+        if venue is not None:
+            query = query.filter(
+                func.lower(Event.venue).contains(venue.lower(), autoescape=True)
+            )
+        if category is not None:
+            query = query.filter(func.lower(Event.category) == category.lower())
+        if starts_from is not None:
+            query = query.filter(Event.starts_at >= starts_from)
+        if starts_before is not None:
+            query = query.filter(Event.starts_at < starts_before)
+        if min_price is not None:
+            query = query.filter(Event.ticket_price >= min_price)
+        if max_price is not None:
+            query = query.filter(Event.ticket_price <= max_price)
+
+        return list(query.order_by(Event.starts_at.asc()).all())

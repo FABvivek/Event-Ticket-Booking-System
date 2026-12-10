@@ -1,11 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_admin
 from app.models.user import User
 from app.repositories.event_repository import EventRepository
-from app.schemas.event import EventCreate, EventResponse
+from app.schemas.event import EventCreate, EventResponse, EventSearchParams
 from app.services.event_service import (
     DuplicateEventCodeError,
     EventHasBookingsError,
@@ -53,6 +55,25 @@ def list_events(
 ) -> list[EventResponse]:
     """List upcoming events ordered soonest first."""
     events = EventService(EventRepository(db)).list_upcoming_events()
+    return [EventResponse.model_validate(event) for event in events]
+
+
+@router.get("/search", response_model=list[EventResponse])
+def search_events(
+    filters: Annotated[EventSearchParams, Query()],
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[EventResponse]:
+    """Search upcoming events with optional filters."""
+    events = EventService(EventRepository(db)).search_upcoming_events(
+        name=filters.name,
+        venue=filters.venue,
+        category=filters.category,
+        date_from=filters.date_from,
+        date_to=filters.date_to,
+        min_price=filters.min_price,
+        max_price=filters.max_price,
+    )
     return [EventResponse.model_validate(event) for event in events]
 
 

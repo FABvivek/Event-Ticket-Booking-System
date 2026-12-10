@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.models.event import Event
@@ -100,3 +100,49 @@ class EventService:
     def list_upcoming_events(self) -> list[Event]:
         """Return upcoming events ordered soonest first."""
         return self.event_repo.list_upcoming(now=datetime.now(timezone.utc))
+
+    def search_upcoming_events(
+        self,
+        *,
+        name: str | None = None,
+        venue: str | None = None,
+        category: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+    ) -> list[Event]:
+        """Search upcoming events with validated filter ranges."""
+        starts_from = (
+            datetime(
+                date_from.year,
+                date_from.month,
+                date_from.day,
+                tzinfo=timezone.utc,
+            )
+            if date_from is not None
+            else None
+        )
+        starts_before = (
+            datetime(
+                (date_to + timedelta(days=1)).year,
+                (date_to + timedelta(days=1)).month,
+                (date_to + timedelta(days=1)).day,
+                tzinfo=timezone.utc,
+            )
+            if date_to is not None
+            else None
+        )
+
+        return self.event_repo.search_upcoming(
+            now=datetime.now(timezone.utc),
+            name=name.strip() if name and name.strip() else None,
+            venue=venue.strip() if venue and venue.strip() else None,
+            category=(
+                category.strip() if category and category.strip() else None
+            ),
+            starts_from=starts_from,
+            starts_before=starts_before,
+            min_price=min_price,
+            max_price=max_price,
+        )
