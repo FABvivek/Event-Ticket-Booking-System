@@ -249,4 +249,27 @@ describe("Auth and Events frontend flows", () => {
       await screen.findByText(/already exists/i)
     ).toBeInTheDocument();
   });
+
+  it("toggles password visibility with the eye button while typing", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const passwordInput = screen.getByLabelText(/password/i);
+    expect(passwordInput).toHaveAttribute("type", "password");
+
+    await user.type(passwordInput, "SecretPass123");
+
+    const showButton = screen.getByRole("button", { name: /show secret/i });
+    expect(showButton).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(showButton);
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(passwordInput).toHaveValue("SecretPass123");
+
+    const hideButton = screen.getByRole("button", { name: /hide secret/i });
+    expect(hideButton).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(hideButton);
+    expect(passwordInput).toHaveAttribute("type", "password");
+  });
 });
