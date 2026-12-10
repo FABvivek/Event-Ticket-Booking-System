@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import AuthForm from "./components/AuthForm";
 import EventForm from "./components/EventForm";
+import EventSearchForm from "./components/EventSearchForm";
 import EventsList from "./components/EventsList";
 import { apiRequest } from "./lib/api";
 import {
@@ -11,6 +12,21 @@ import {
   storeToken,
 } from "./lib/auth";
 
+function buildEventsPath(filters) {
+  if (!filters) {
+    return "/api/events";
+  }
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    if (trimmed) {
+      params.set(key, trimmed);
+    }
+  });
+  const queryString = params.toString();
+  return queryString ? `/api/events/search?${queryString}` : "/api/events";
+}
+
 export default function App() {
   const [token, setToken] = useState(() => getStoredToken());
   const [events, setEvents] = useState([]);
@@ -19,6 +35,7 @@ export default function App() {
   const [editingEvent, setEditingEvent] = useState(null);
   const [actionError, setActionError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [activeFilters, setActiveFilters] = useState(null);
 
   const claims = decodeJwtPayload(token);
   const isAdmin = claims?.role === "admin";
@@ -31,31 +48,39 @@ export default function App() {
     setEditingEvent(null);
     setActionError("");
     setDeletingId(null);
+    setActiveFilters(null);
   }, []);
 
-  const loadEvents = useCallback(async () => {
-    if (!token) {
-      return;
-    }
-    setLoadingEvents(true);
-    setEventsError("");
-    try {
-      const data = await apiRequest("/api/events", { token });
-      setEvents(data);
-    } catch (err) {
-      if (err.status === 401) {
-        handleLogout();
+  const loadEvents = useCallback(
+    async (filtersOverride) => {
+      if (!token) {
         return;
       }
-      setEventsError(err.message);
-    } finally {
-      setLoadingEvents(false);
-    }
-  }, [token, handleLogout]);
+      const filtersToUse =
+        filtersOverride !== undefined ? filtersOverride : activeFilters;
+      setLoadingEvents(true);
+      setEventsError("");
+      try {
+        const data = await apiRequest(buildEventsPath(filtersToUse), {
+          token,
+        });
+        setEvents(data);
+      } catch (err) {
+        if (err.status === 401) {
+          handleLogout();
+          return;
+        }
+        setEventsError(err.message);
+      } finally {
+        setLoadingEvents(false);
+      }
+    },
+    [token, activeFilters, handleLogout]
+  );
 
   useEffect(() => {
-    loadEvents();
-  }, [loadEvents]);
+    loadEvents(null);
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLoginSuccess = (newToken) => {
     storeToken(newToken);
@@ -89,6 +114,16 @@ export default function App() {
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const handleSearch = async (filters) => {
+    setActiveFilters(filters);
+    await loadEvents(filters);
+  };
+
+  const handleResetSearch = async () => {
+    setActiveFilters(null);
+    await loadEvents(null);
   };
 
   return (
@@ -125,6 +160,11 @@ export default function App() {
               onEventSaved={handleEventSaved}
             />
           )}
+          <EventSearchForm
+            onSearch={handleSearch}
+            onReset={handleResetSearch}
+            loading={loadingEvents}
+          />
           <section>
             <h2 className="mb-4 text-xl font-semibold text-slate-900">
               Upcoming Events
