@@ -6,7 +6,11 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository
-from app.schemas.booking import BookingCreate, BookingResponse
+from app.schemas.booking import (
+    BookingCreate,
+    BookingResponse,
+    MyBookingResponse,
+)
 from app.services.booking_service import (
     BookingService,
     InsufficientSeatsError,
@@ -52,3 +56,28 @@ def book_event(
             detail=str(exc),
         ) from exc
     return BookingResponse.model_validate(booking)
+
+
+@router.get("/api/bookings/me", response_model=list[MyBookingResponse])
+def get_my_bookings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[MyBookingResponse]:
+    """List the authenticated user's bookings, newest first."""
+    rows = BookingService(
+        BookingRepository(db), EventRepository(db)
+    ).list_my_bookings(user_id=current_user.id)
+    return [
+        MyBookingResponse(
+            id=booking.id,
+            user_id=booking.user_id,
+            event_id=booking.event_id,
+            event_name=event_name,
+            event_starts_at=event_starts_at,
+            tickets=booking.tickets,
+            total_price=booking.total_price,
+            booked_at=booking.booked_at,
+            status=booking.status,
+        )
+        for booking, event_name, event_starts_at in rows
+    ]

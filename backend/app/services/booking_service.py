@@ -61,3 +61,9 @@ class BookingService:
         if booking is None:
             raise InsufficientSeatsError("Not enough seats available")
         return booking
+
+    def list_my_bookings(
+        self, *, user_id: int
+    ) -> list[tuple[Booking, str, datetime]]:
+        """Return bookings owned by the given user, newest first."""
+        return self.booking_repo.list_by_user_with_event(user_id)

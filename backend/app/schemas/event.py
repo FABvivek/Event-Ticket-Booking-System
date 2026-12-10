@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -77,3 +78,9 @@ class EventSearchParams(BaseModel):
         ):
             raise ValueError("min_price must not exceed max_price")
         return self
+
+
+class AddSeatsRequest(BaseModel):
+    """Payload for adding seats to an event."""
+
+    seats: StrictInt = Field(gt=0)

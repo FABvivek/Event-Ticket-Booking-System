@@ -97,6 +97,13 @@ class EventService:
 
         self.event_repo.delete(event)
 
+    def add_seats(self, event_id: int, *, seats: int) -> Event:
+        """Atomically add seats to an existing event."""
+        event = self.event_repo.add_seats_atomic(event_id, seats)
+        if event is None:
+            raise EventNotFoundError(f"Event {event_id} not found")
+        return event
+
     def list_upcoming_events(self) -> list[Event]:
         """Return upcoming events ordered soonest first."""
         return self.event_repo.list_upcoming(now=datetime.now(timezone.utc))

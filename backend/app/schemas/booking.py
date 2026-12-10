@@ -21,3 +21,17 @@ class BookingResponse(BaseModel):
     status: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MyBookingResponse(BaseModel):
+    """Booking entry enriched with event name and start time."""
+
+    id: int
+    user_id: int
+    event_id: int
+    event_name: str
+    event_starts_at: AwareDatetime
+    tickets: int
+    total_price: Decimal
+    booked_at: AwareDatetime
+    status: str

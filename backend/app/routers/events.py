@@ -7,7 +7,12 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_admin
 from app.models.user import User
 from app.repositories.event_repository import EventRepository
-from app.schemas.event import EventCreate, EventResponse, EventSearchParams
+from app.schemas.event import (
+    AddSeatsRequest,
+    EventCreate,
+    EventResponse,
+    EventSearchParams,
+)
 from app.services.event_service import (
     DuplicateEventCodeError,
     EventHasBookingsError,
@@ -130,3 +135,22 @@ def delete_event(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/{event_id}/add-seats", response_model=EventResponse)
+def add_seats(
+    event_id: int,
+    payload: AddSeatsRequest,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> EventResponse:
+    """Atomically add seats to an existing event (admin only)."""
+    service = EventService(EventRepository(db))
+    try:
+        event = service.add_seats(event_id, seats=payload.seats)
+    except EventNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    return EventResponse.model_validate(event)

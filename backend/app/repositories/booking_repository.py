@@ -52,3 +52,19 @@ class BookingRepository:
         self.db.commit()
         self.db.refresh(booking)
         return booking
+
+    def list_by_user_with_event(
+        self, user_id: int
+    ) -> list[tuple[Booking, str, datetime]]:
+        """Return a user's bookings with event name/start time, newest first."""
+        rows = (
+            self.db.query(Booking, Event.name, Event.starts_at)
+            .join(Event, Booking.event_id == Event.id)
+            .filter(Booking.user_id == user_id)
+            .order_by(Booking.booked_at.desc(), Booking.id.desc())
+            .all()
+        )
+        return [
+            (booking, event_name, event_starts_at)
+            for booking, event_name, event_starts_at in rows
+        ]

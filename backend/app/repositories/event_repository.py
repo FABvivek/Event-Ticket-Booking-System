@@ -90,6 +90,22 @@ class EventRepository:
         self.db.delete(event)
         self.db.commit()
 
+    def add_seats_atomic(self, event_id: int, seats: int) -> Event | None:
+        """Atomically increment seats_available for an event."""
+        updated_rows = (
+            self.db.query(Event)
+            .filter(Event.id == event_id)
+            .update(
+                {Event.seats_available: Event.seats_available + seats},
+                synchronize_session=False,
+            )
+        )
+        if updated_rows == 0:
+            self.db.rollback()
+            return None
+        self.db.commit()
+        return self.get_by_id(event_id)
+
     def list_upcoming(self, *, now: datetime) -> list[Event]:
         """Return upcoming events ordered soonest first."""
         return list(
