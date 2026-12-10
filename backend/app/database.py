@@ -12,12 +12,12 @@ class Base(DeclarativeBase):
 
 def create_db_engine(database_url: str) -> Engine:
     """Create a SQLAlchemy engine for the given database URL."""
-    if database_url.startswith("sqlite"):
-        return create_engine(
-            database_url,
-            connect_args={"check_same_thread": False},
-        )
-    return create_engine(database_url, pool_pre_ping=True)
+    connect_args = (
+        {"check_same_thread": False}
+        if database_url.startswith("sqlite")
+        else {}
+    )
+    return create_engine(database_url, connect_args=connect_args)
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
