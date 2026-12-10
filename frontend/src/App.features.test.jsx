@@ -688,4 +688,131 @@ describe("Auth and Events frontend flows", () => {
       await screen.findByText(/only 4 seats available/i)
     ).toBeInTheDocument();
   });
+
+  it("allows a logged-in user to view their bookings on the My Bookings tab", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const myBookings = [
+      {
+        id: 5,
+        user_id: 2,
+        event_id: 10,
+        event_name: "Python Summit",
+        event_starts_at: "2027-05-15T18:30:00Z",
+        tickets: 3,
+        total_price: "149.97",
+        booked_at: "2026-12-11T01:00:00Z",
+        status: "confirmed",
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200))
+      .mockImplementationOnce(() => jsonResponse(myBookings, 200))
+      .mockImplementationOnce(() => jsonResponse([], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/no upcoming events/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /add seats/i })
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /my bookings/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/bookings/me",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${userToken}`,
+          }),
+        })
+      );
+    });
+
+    expect(await screen.findByText("Python Summit")).toBeInTheDocument();
+    expect(screen.getByText(/3 ticket\(s\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/149\.97/)).toBeInTheDocument();
+    expect(screen.getByText(/confirmed/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^events$/i }));
+    expect(
+      await screen.findByText(/no upcoming events/i)
+    ).toBeInTheDocument();
+  });
+
+  it("allows an admin to add seats with strict positive integer validation", async () => {
+    const user = userEvent.setup();
+    const adminToken = makeJwt({ sub: "1", role: "admin", exp: 9999999999 });
+    const initialEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 10,
+    };
+    const updatedEvent = { ...initialEvent, seats_available: 35 };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: adminToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([initialEvent], 200))
+      .mockImplementationOnce(() => jsonResponse(updatedEvent, 200))
+      .mockImplementationOnce(() => jsonResponse([updatedEvent], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "AdminPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.click(await screen.findByRole("button", { name: /add seats/i }));
+    const seatsInput = await screen.findByLabelText(/seats to add/i);
+
+    for (const invalid of ["1.5", "-3", "0"]) {
+      await user.clear(seatsInput);
+      await user.type(seatsInput, invalid);
+      await user.click(screen.getByRole("button", { name: /confirm seats/i }));
+      expect(
+        await screen.findByText(/whole number of seats/i)
+      ).toBeInTheDocument();
+    }
+
+    expect(
+      globalThis.fetch.mock.calls.some(([url]) => url.includes("/add-seats"))
+    ).toBe(false);
+
+    await user.clear(seatsInput);
+    await user.type(seatsInput, "25");
+    await user.click(screen.getByRole("button", { name: /confirm seats/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events/10/add-seats",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${adminToken}`,
+          }),
+          body: JSON.stringify({ seats: 25 }),
+        })
+      );
+    });
+
+    expect(await screen.findByText(/35 seats available/i)).toBeInTheDocument();
+  });
 });
