@@ -1,10 +1,17 @@
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
+import threading
 
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy.orm import Session
 
+from app import database
+from app.database import Base, get_db
+from app.main import create_app
 from app.models.user import User
 
 
@@ -511,3 +518,203 @@ def test_delete_event_with_booking_returns_409_and_keeps_history(
         .first()
         is not None
     )
+
+
+def test_add_seats_requires_admin(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_add_seats_auth@example.com", role="admin"
+    )
+    user_token = _register_and_login(
+        client, db_session, email="user_add_seats_auth@example.com", role="user"
+    )
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="SEATS-AUTH-1"),
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    unauth_res = client.post(
+        f"/api/events/{event_id}/add-seats",
+        json={"seats": 10},
+    )
+    user_res = client.post(
+        f"/api/events/{event_id}/add-seats",
+        json={"seats": 10},
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert unauth_res.status_code == 401
+    assert user_res.status_code == 403
+
+
+def test_add_seats_success_and_missing_event_404(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_add_seats_ok@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(
+            event_code="SEATS-OK-1", seats_available=10
+        ),
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    add_res = client.post(
+        f"/api/events/{event_id}/add-seats",
+        json={"seats": 25},
+        headers=headers,
+    )
+    assert add_res.status_code == 200
+    assert add_res.json()["seats_available"] == 35
+
+    missing_res = client.post(
+        "/api/events/99999/add-seats",
+        json={"seats": 5},
+        headers=headers,
+    )
+    assert missing_res.status_code == 404
+
+
+@pytest.mark.parametrize("invalid_seats", [0, -1, -10, 1.5, "5"])
+def test_add_seats_rejects_non_strict_positive_integer_with_422(
+    client: TestClient,
+    db_session: Session,
+    invalid_seats: object,
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_add_seats_422@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(
+            event_code="SEATS-422-1", seats_available=15
+        ),
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    res = client.post(
+        f"/api/events/{event_id}/add-seats",
+        json={"seats": invalid_seats},
+        headers=headers,
+    )
+    assert res.status_code == 422
+
+    from app.models.event import Event
+
+    db_session.expire_all()
+    refreshed = db_session.query(Event).filter(Event.id == event_id).one()
+    assert refreshed.seats_available == 15
+
+
+def test_add_seats_is_atomic_under_concurrent_requests(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "concurrent_add_seats.db"
+    engine = database.create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    session_factory = database.create_session_factory(engine)
+    Base.metadata.create_all(bind=engine)
+
+    app = create_app()
+
+    def override_get_db() -> Generator[Session, None, None]:
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    initial_seats = 10
+    num_requests = 10
+    seats_per_request = 3
+
+    try:
+        from app.models.event import Event
+
+        with TestClient(app) as setup_client:
+            reg_res = setup_client.post(
+                "/api/auth/register",
+                json={
+                    "email": "admin_conc_seats@example.com",
+                    "password": "AdminPassword123",
+                },
+            )
+            assert reg_res.status_code == 201
+
+            setup_db = session_factory()
+            try:
+                admin = (
+                    setup_db.query(User)
+                    .filter(User.email == "admin_conc_seats@example.com")
+                    .one()
+                )
+                admin.role = "admin"
+                event = Event(
+                    event_code="CONC-SEATS-1",
+                    name="Seat Scaling Event",
+                    venue="Main Hall",
+                    category="Tech",
+                    starts_at=datetime.now(timezone.utc) + timedelta(days=5),
+                    ticket_price=Decimal("20.00"),
+                    seats_available=initial_seats,
+                )
+                setup_db.add(event)
+                setup_db.commit()
+                setup_db.refresh(event)
+                event_id = event.id
+            finally:
+                setup_db.close()
+
+            login_res = setup_client.post(
+                "/api/auth/login",
+                json={
+                    "email": "admin_conc_seats@example.com",
+                    "password": "AdminPassword123",
+                },
+            )
+            assert login_res.status_code == 200
+            admin_token = login_res.json()["access_token"]
+
+        barrier = threading.Barrier(num_requests)
+
+        def send_add_seats(_: int) -> int:
+            with TestClient(app, raise_server_exceptions=False) as req_client:
+                barrier.wait(timeout=10)
+                res = req_client.post(
+                    f"/api/events/{event_id}/add-seats",
+                    json={"seats": seats_per_request},
+                    headers={"Authorization": f"Bearer {admin_token}"},
+                )
+                return res.status_code
+
+        with ThreadPoolExecutor(max_workers=num_requests) as pool:
+            statuses = list(pool.map(send_add_seats, range(num_requests)))
+
+        assert all(code == 200 for code in statuses), f"Got statuses: {statuses}"
+
+        verify_db = session_factory()
+        try:
+            refreshed = (
+                verify_db.query(Event).filter(Event.id == event_id).one()
+            )
+            assert refreshed.seats_available == (
+                initial_seats + num_requests * seats_per_request
+            )
+        finally:
+            verify_db.close()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()

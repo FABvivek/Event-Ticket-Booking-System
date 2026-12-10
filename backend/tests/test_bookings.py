@@ -390,3 +390,103 @@ def test_concurrent_bookings_never_oversell_or_go_negative(
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_my_bookings_requires_login(client: TestClient) -> None:
+    response = client.get("/api/bookings/me")
+    assert response.status_code == 401
+
+
+def test_my_bookings_returns_only_own_bookings_newest_first_with_event_details(
+    client: TestClient, db_session: Session
+) -> None:
+    _, alice_token = _register_and_login(
+        client, db_session, email="alice_bookings@example.com"
+    )
+    _, bob_token = _register_and_login(
+        client, db_session, email="bob_bookings@example.com"
+    )
+
+    event_one = _create_upcoming_event(
+        db_session,
+        event_code="MY-BOOK-1",
+        ticket_price=Decimal("25.00"),
+        seats_available=20,
+        starts_at=datetime.now(timezone.utc) + timedelta(days=3),
+    )
+    event_one.name = "First Concert"
+    db_session.commit()
+
+    event_two = _create_upcoming_event(
+        db_session,
+        event_code="MY-BOOK-2",
+        ticket_price=Decimal("40.00"),
+        seats_available=20,
+        starts_at=datetime.now(timezone.utc) + timedelta(days=10),
+    )
+    event_two.name = "Second Conference"
+    db_session.commit()
+
+    b1_res = client.post(
+        f"/api/events/{event_one.id}/book",
+        json={"tickets": 2},
+        headers={"Authorization": f"Bearer {alice_token}"},
+    )
+    assert b1_res.status_code == 201
+    b1_id = b1_res.json()["id"]
+
+    # Backdate Alice's first booking so newest-first ordering is deterministic.
+    older_booking = db_session.query(Booking).filter(Booking.id == b1_id).one()
+    older_booking.booked_at = datetime.now(timezone.utc) - timedelta(minutes=15)
+    db_session.commit()
+
+    b_bob_res = client.post(
+        f"/api/events/{event_one.id}/book",
+        json={"tickets": 1},
+        headers={"Authorization": f"Bearer {bob_token}"},
+    )
+    assert b_bob_res.status_code == 201
+
+    b2_res = client.post(
+        f"/api/events/{event_two.id}/book",
+        json={"tickets": 3},
+        headers={"Authorization": f"Bearer {alice_token}"},
+    )
+    assert b2_res.status_code == 201
+    b2_id = b2_res.json()["id"]
+
+    me_res = client.get(
+        "/api/bookings/me",
+        headers={"Authorization": f"Bearer {alice_token}"},
+    )
+    assert me_res.status_code == 200
+    items = me_res.json()
+    assert [item["id"] for item in items] == [b2_id, b1_id]
+
+    newest, older = items
+    assert newest["event_id"] == event_two.id
+    assert newest["event_name"] == "Second Conference"
+    assert newest["tickets"] == 3
+    assert Decimal(str(newest["total_price"])) == Decimal("120.00")
+    assert newest["status"] == "confirmed"
+    newest_start = datetime.fromisoformat(newest["event_starts_at"])
+    assert newest_start.tzinfo is not None
+    assert newest_start.utcoffset() == timedelta(0)
+    assert newest_start == event_two.starts_at
+
+    assert older["event_id"] == event_one.id
+    assert older["event_name"] == "First Concert"
+    assert older["tickets"] == 2
+    assert Decimal(str(older["total_price"])) == Decimal("50.00")
+    older_start = datetime.fromisoformat(older["event_starts_at"])
+    assert older_start.tzinfo is not None
+    assert older_start.utcoffset() == timedelta(0)
+    assert older_start == event_one.starts_at
+
+    bob_res = client.get(
+        "/api/bookings/me",
+        headers={"Authorization": f"Bearer {bob_token}"},
+    )
+    assert bob_res.status_code == 200
+    assert len(bob_res.json()) == 1
+    assert bob_res.json()[0]["id"] == b_bob_res.json()["id"]
