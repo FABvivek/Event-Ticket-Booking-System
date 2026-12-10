@@ -1,13 +1,29 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from app import database
 from app.config import get_settings
+from app.models.user import User  # noqa: F401
 from app.routers.auth import router as auth_router
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Ensure database tables exist when the application starts."""
+    database.Base.metadata.create_all(bind=database.engine)
+    yield
 
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
     settings = get_settings()
-    application = FastAPI(title=settings.app_name, debug=settings.debug)
+    application = FastAPI(
+        title=settings.app_name,
+        debug=settings.debug,
+        lifespan=lifespan,
+    )
     application.include_router(auth_router)
     return application
 
