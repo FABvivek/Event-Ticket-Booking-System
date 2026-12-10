@@ -545,7 +545,7 @@ describe("Auth and Events frontend flows", () => {
     ).toBeInTheDocument();
   });
 
-  it("allows a logged-in user to book tickets, shows confirmation, and refreshes seats", async () => {
+  it("opens ticket input on Book click, validates float/negative/zero, and confirms booking", async () => {
     const user = userEvent.setup();
     const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
     const initialEvent = {
@@ -583,10 +583,34 @@ describe("Auth and Events frontend flows", () => {
     await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
+    expect(await screen.findByText("Python Summit")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/tickets/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^book$/i }));
+
     const ticketsInput = await screen.findByLabelText(/tickets/i);
+    for (const invalidValue of ["1.5", "-2", "0", "abc"]) {
+      await user.clear(ticketsInput);
+      await user.type(ticketsInput, invalidValue);
+      await user.click(
+        screen.getByRole("button", { name: /confirm booking/i })
+      );
+      expect(
+        await screen.findByText(/whole number of tickets/i)
+      ).toBeInTheDocument();
+    }
+
+    expect(
+      globalThis.fetch.mock.calls.some(([url]) =>
+        url.includes("/book")
+      )
+    ).toBe(false);
+
     await user.clear(ticketsInput);
     await user.type(ticketsInput, "3");
-    await user.click(screen.getByRole("button", { name: /^book$/i }));
+    await user.click(
+      screen.getByRole("button", { name: /confirm booking/i })
+    );
 
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -652,10 +676,13 @@ describe("Auth and Events frontend flows", () => {
     const bookButtons = screen.getAllByRole("button", { name: /^book$/i });
     expect(bookButtons[1]).toBeDisabled();
 
-    const ticketsInputs = screen.getAllByLabelText(/tickets/i);
-    await user.clear(ticketsInputs[0]);
-    await user.type(ticketsInputs[0], "5");
     await user.click(bookButtons[0]);
+    const ticketsInput = await screen.findByLabelText(/tickets/i);
+    await user.clear(ticketsInput);
+    await user.type(ticketsInput, "5");
+    await user.click(
+      screen.getByRole("button", { name: /confirm booking/i })
+    );
 
     expect(
       await screen.findByText(/only 4 seats available/i)
