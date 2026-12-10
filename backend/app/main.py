@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app import database
 from app.config import get_settings
+from app.models.booking import Booking  # noqa: F401
 from app.models.event import Event  # noqa: F401
 from app.models.user import User  # noqa: F401
 from app.routers.auth import router as auth_router

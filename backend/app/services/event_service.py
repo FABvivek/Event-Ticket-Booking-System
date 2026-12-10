@@ -6,7 +6,15 @@ from app.repositories.event_repository import EventRepository
 
 
 class DuplicateEventCodeError(Exception):
-    """Raised when attempting to create an event with an existing event_code."""
+    """Raised when attempting to use an event_code owned by another event."""
+
+
+class EventNotFoundError(Exception):
+    """Raised when a requested event does not exist."""
+
+
+class EventHasBookingsError(Exception):
+    """Raised when attempting to delete an event that has bookings."""
 
 
 class EventService:
@@ -41,6 +49,53 @@ class EventService:
             ticket_price=ticket_price,
             seats_available=seats_available,
         )
+
+    def update_event(
+        self,
+        event_id: int,
+        *,
+        event_code: str,
+        name: str,
+        venue: str,
+        category: str,
+        starts_at: datetime,
+        ticket_price: Decimal,
+        seats_available: int,
+    ) -> Event:
+        """Update an existing event while preserving event_code uniqueness."""
+        event = self.event_repo.get_by_id(event_id)
+        if event is None:
+            raise EventNotFoundError(f"Event {event_id} not found")
+
+        existing = self.event_repo.get_by_event_code(event_code)
+        if existing is not None and existing.id != event.id:
+            raise DuplicateEventCodeError(
+                f"Event with event_code '{event_code}' already exists"
+            )
+
+        return self.event_repo.update(
+            event,
+            event_code=event_code,
+            name=name,
+            venue=venue,
+            category=category,
+            starts_at=starts_at.astimezone(timezone.utc),
+            ticket_price=ticket_price,
+            seats_available=seats_available,
+        )
+
+    def delete_event(self, event_id: int) -> None:
+        """Delete an event unless it has existing booking history."""
+        event = self.event_repo.get_by_id(event_id)
+        if event is None:
+            raise EventNotFoundError(f"Event {event_id} not found")
+
+        if self.event_repo.has_bookings(event_id):
+            raise EventHasBookingsError(
+                "Cannot delete event with existing bookings"
+            )
+
+        self.event_repo.delete(event)
 
     def list_upcoming_events(self) -> list[Event]:
         """Return upcoming events ordered soonest first."""

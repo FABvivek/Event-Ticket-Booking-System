@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.models.booking import Booking
 from app.models.event import Event
 
 
@@ -11,6 +12,10 @@ class EventRepository:
 
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def get_by_id(self, event_id: int) -> Event | None:
+        """Fetch an event by primary key, or return None."""
+        return self.db.query(Event).filter(Event.id == event_id).first()
 
     def get_by_event_code(self, event_code: str) -> Event | None:
         """Fetch an event by its unique event_code, or return None."""
@@ -45,6 +50,44 @@ class EventRepository:
         self.db.commit()
         self.db.refresh(event)
         return event
+
+    def update(
+        self,
+        event: Event,
+        *,
+        event_code: str,
+        name: str,
+        venue: str,
+        category: str,
+        starts_at: datetime,
+        ticket_price: Decimal,
+        seats_available: int,
+    ) -> Event:
+        """Update an existing event record and return the refreshed instance."""
+        event.event_code = event_code
+        event.name = name
+        event.venue = venue
+        event.category = category
+        event.starts_at = starts_at
+        event.ticket_price = ticket_price
+        event.seats_available = seats_available
+        self.db.commit()
+        self.db.refresh(event)
+        return event
+
+    def has_bookings(self, event_id: int) -> bool:
+        """Return True if the event has any associated bookings."""
+        return (
+            self.db.query(Booking.id)
+            .filter(Booking.event_id == event_id)
+            .first()
+            is not None
+        )
+
+    def delete(self, event: Event) -> None:
+        """Delete an event record from the database."""
+        self.db.delete(event)
+        self.db.commit()
 
     def list_upcoming(self, *, now: datetime) -> list[Event]:
         """Return upcoming events ordered soonest first."""
