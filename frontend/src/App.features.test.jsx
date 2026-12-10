@@ -272,4 +272,163 @@ describe("Auth and Events frontend flows", () => {
     await user.click(hideButton);
     expect(passwordInput).toHaveAttribute("type", "password");
   });
+
+  it("shows event ID and hides edit and delete buttons for normal users", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const upcomingEvents = [
+      {
+        id: 10,
+        event_code: "EVT-001",
+        name: "Python Summit",
+        venue: "Grand Hall",
+        category: "Conference",
+        starts_at: "2027-05-15T18:30:00Z",
+        ticket_price: "49.99",
+        seats_available: 150,
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(upcomingEvents, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText(/#10/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /edit/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /delete/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("allows an admin to edit an event via PUT /api/events/{id}", async () => {
+    const user = userEvent.setup();
+    const adminToken = makeJwt({ sub: "1", role: "admin", exp: 9999999999 });
+    const originalEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 150,
+    };
+    const updatedEvent = {
+      ...originalEvent,
+      name: "Python Summit Updated",
+    };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: adminToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([originalEvent], 200))
+      .mockImplementationOnce(() => jsonResponse(updatedEvent, 200))
+      .mockImplementationOnce(() => jsonResponse([updatedEvent], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "AdminPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+
+    expect(
+      screen.getByRole("heading", { name: /edit event/i })
+    ).toBeInTheDocument();
+    const nameInput = screen.getByLabelText(/^name$/i);
+    expect(nameInput).toHaveValue("Python Summit");
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Python Summit Updated");
+    await user.click(screen.getByRole("button", { name: /update event/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events/10",
+        expect.objectContaining({
+          method: "PUT",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${adminToken}`,
+          }),
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText("Python Summit Updated")
+    ).toBeInTheDocument();
+  });
+
+  it("allows an admin to delete an event and displays 409 booking conflict errors", async () => {
+    const user = userEvent.setup();
+    const adminToken = makeJwt({ sub: "1", role: "admin", exp: 9999999999 });
+    const existingEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 150,
+    };
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: adminToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([existingEvent], 200))
+      .mockImplementationOnce(() =>
+        jsonResponse({ detail: "Cannot delete event with existing bookings" }, 409)
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({
+          ok: true,
+          status: 204,
+          json: () => Promise.reject(new SyntaxError("Unexpected end of JSON")),
+        })
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "AdminPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.click(await screen.findByRole("button", { name: /^delete$/i }));
+    expect(
+      await screen.findByText(/cannot delete event with existing bookings/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events/10",
+        expect.objectContaining({
+          method: "DELETE",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${adminToken}`,
+          }),
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText(/no upcoming events/i)
+    ).toBeInTheDocument();
+  });
 });
