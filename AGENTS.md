@@ -1,7 +1,7 @@
 # Engineering & Agent Rules
 
 ## Tech Stack
-- **Backend (`backend/`)**: Python, FastAPI, SQLAlchemy, SQLite, pytest.
+- **Backend (`backend/`)**: Python, FastAPI, SQLAlchemy, MySQL (runtime), SQLite (per-test pytest DB), pytest.
 - **Frontend (`frontend/`)**: React, Vite, Tailwind CSS, Vitest.
 
 ## Test-Driven Development (TDD) Workflow

@@ -62,3 +62,16 @@ def test_create_app_returns_configured_fastapi(client: TestClient) -> None:
     app = create_app()
     assert isinstance(app, FastAPI)
     assert client.app.title == get_settings().app_name
+
+
+def test_create_db_engine_supports_mysql_url() -> None:
+    from app.database import create_db_engine
+
+    mysql_engine = create_db_engine(
+        "mysql+pymysql://user:pass@localhost:3306/test_db"
+    )
+    try:
+        assert mysql_engine.dialect.name == "mysql"
+        assert mysql_engine.pool._pre_ping is True
+    finally:
+        mysql_engine.dispose()
