@@ -431,4 +431,117 @@ describe("Auth and Events frontend flows", () => {
       await screen.findByText(/no upcoming events/i)
     ).toBeInTheDocument();
   });
+
+  it("allows logged-in users to search events with filters and reset", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const initialEvents = [
+      {
+        id: 10,
+        event_code: "EVT-001",
+        name: "Python Summit",
+        venue: "Grand Hall",
+        category: "Conference",
+        starts_at: "2027-05-15T18:30:00Z",
+        ticket_price: "49.99",
+        seats_available: 150,
+      },
+      {
+        id: 11,
+        event_code: "EVT-002",
+        name: "Jazz Night",
+        venue: "Blue Note",
+        category: "Music",
+        starts_at: "2027-06-01T20:00:00Z",
+        ticket_price: "25.00",
+        seats_available: 80,
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(initialEvents, 200))
+      .mockImplementationOnce(() => jsonResponse([initialEvents[0]], 200))
+      .mockImplementationOnce(() => jsonResponse(initialEvents, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText("Python Summit")).toBeInTheDocument();
+    expect(screen.getByText("Jazz Night")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/search name/i), "python");
+    await user.type(screen.getByLabelText(/location/i), "grand");
+    await user.type(screen.getByLabelText(/event type/i), "Conference");
+    await user.type(screen.getByLabelText(/date from/i), "2027-05-01");
+    await user.type(screen.getByLabelText(/date to/i), "2027-05-31");
+    await user.type(screen.getByLabelText(/min price/i), "20");
+    await user.type(screen.getByLabelText(/max price/i), "60");
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
+
+    await waitFor(() => {
+      const searchCall = globalThis.fetch.mock.calls.find(([url]) =>
+        url.startsWith("/api/events/search")
+      );
+      expect(searchCall).toBeDefined();
+      const [calledUrl, opts] = searchCall;
+      const params = new URLSearchParams(calledUrl.split("?")[1]);
+      expect(params.get("name")).toBe("python");
+      expect(params.get("venue")).toBe("grand");
+      expect(params.get("category")).toBe("Conference");
+      expect(params.get("date_from")).toBe("2027-05-01");
+      expect(params.get("date_to")).toBe("2027-05-31");
+      expect(params.get("min_price")).toBe("20");
+      expect(params.get("max_price")).toBe("60");
+      expect(opts.headers.Authorization).toBe(`Bearer ${userToken}`);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Jazz Night")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Python Summit")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^reset$/i }));
+    expect(await screen.findByText("Jazz Night")).toBeInTheDocument();
+  });
+
+  it("displays validation errors when search returns 422", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200))
+      .mockImplementationOnce(() =>
+        jsonResponse(
+          {
+            detail: [
+              { msg: "Value error, date_from must not be after date_to" },
+            ],
+          },
+          422
+        )
+      );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.type(await screen.findByLabelText(/date from/i), "2027-06-20");
+    await user.type(screen.getByLabelText(/date to/i), "2027-06-10");
+    await user.click(screen.getByRole("button", { name: /^search$/i }));
+
+    expect(
+      await screen.findByText(/date_from must not be after date_to/i)
+    ).toBeInTheDocument();
+  });
 });
