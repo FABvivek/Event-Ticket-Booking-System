@@ -1,3 +1,11 @@
+import { clearToken, getStoredToken } from "./auth";
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
 function extractErrorMessage(data, status) {
   if (data && typeof data.detail === "string") {
     return data.detail;
@@ -10,13 +18,18 @@ function extractErrorMessage(data, status) {
   return `Request failed with status ${status}`;
 }
 
-export async function apiRequest(path, { method = "GET", body, token } = {}) {
+export async function apiRequest(
+  path,
+  { method = "GET", body, token, auth = true } = {}
+) {
   const headers = {};
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+
+  const activeToken = auth ? (token ?? getStoredToken()) : null;
+  if (activeToken) {
+    headers.Authorization = `Bearer ${activeToken}`;
   }
 
   const response = await fetch(path, {
@@ -30,6 +43,11 @@ export async function apiRequest(path, { method = "GET", body, token } = {}) {
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  if (response.status === 401 && auth) {
+    clearToken();
+    unauthorizedHandler?.();
   }
 
   if (!response.ok) {

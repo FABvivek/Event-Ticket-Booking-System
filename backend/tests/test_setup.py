@@ -62,3 +62,34 @@ def test_create_app_returns_configured_fastapi(client: TestClient) -> None:
     app = create_app()
     assert isinstance(app, FastAPI)
     assert client.app.title == get_settings().app_name
+
+
+def test_cors_origins_loaded_from_environment(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "CORS_ORIGINS", "https://app.example.com, https://admin.example.com"
+    )
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app()) as cors_client:
+            allowed_res = cors_client.options(
+                "/api/auth/login",
+                headers={
+                    "Origin": "https://app.example.com",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+            blocked_res = cors_client.options(
+                "/api/auth/login",
+                headers={
+                    "Origin": "https://evil.example.com",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+
+        assert (
+            allowed_res.headers.get("access-control-allow-origin")
+            == "https://app.example.com"
+        )
+        assert "access-control-allow-origin" not in blocked_res.headers
+    finally:
+        get_settings.cache_clear()

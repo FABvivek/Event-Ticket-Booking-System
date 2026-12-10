@@ -29,6 +29,7 @@ export default function AuthForm({ onLoginSuccess }) {
         await apiRequest("/api/auth/register", {
           method: "POST",
           body: { email, password },
+          auth: false,
         });
         setPassword("");
         setShowPassword(false);
@@ -38,6 +39,7 @@ export default function AuthForm({ onLoginSuccess }) {
         const data = await apiRequest("/api/auth/login", {
           method: "POST",
           body: { email, password },
+          auth: false,
         });
         onLoginSuccess(data.access_token);
       }

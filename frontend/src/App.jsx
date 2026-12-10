@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 
 import AuthForm from "./components/AuthForm";
 import EventForm from "./components/EventForm";
 import EventSearchForm from "./components/EventSearchForm";
 import EventsList from "./components/EventsList";
 import MyBookingsList from "./components/MyBookingsList";
-import { apiRequest } from "./lib/api";
+import { apiRequest, setUnauthorizedHandler } from "./lib/api";
 import {
   clearToken,
   decodeJwtPayload,
@@ -28,9 +36,11 @@ function buildEventsPath(filters) {
   return queryString ? `/api/events/search?${queryString}` : "/api/events";
 }
 
-export default function App() {
+function AppShell() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [token, setToken] = useState(() => getStoredToken());
-  const [activeTab, setActiveTab] = useState("events");
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState("");
@@ -47,11 +57,11 @@ export default function App() {
 
   const claims = decodeJwtPayload(token);
   const isAdmin = claims?.role === "admin";
+  const isBookingsRoute = location.pathname === "/bookings";
 
   const handleLogout = useCallback(() => {
     clearToken();
     setToken(null);
-    setActiveTab("events");
     setEvents([]);
     setEventsError("");
     setMyBookings([]);
@@ -63,7 +73,13 @@ export default function App() {
     setBookingId(null);
     setAddingSeatsId(null);
     setActiveFilters(null);
-  }, []);
+    navigate("/");
+  }, [navigate]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [handleLogout]);
 
   const loadEvents = useCallback(
     async (filtersOverride) => {
@@ -80,16 +96,14 @@ export default function App() {
         });
         setEvents(data);
       } catch (err) {
-        if (err.status === 401) {
-          handleLogout();
-          return;
+        if (err.status !== 401) {
+          setEventsError(err.message);
         }
-        setEventsError(err.message);
       } finally {
         setLoadingEvents(false);
       }
     },
-    [token, activeFilters, handleLogout]
+    [token, activeFilters]
   );
 
   const loadMyBookings = useCallback(async () => {
@@ -102,15 +116,13 @@ export default function App() {
       const data = await apiRequest("/api/bookings/me", { token });
       setMyBookings(data);
     } catch (err) {
-      if (err.status === 401) {
-        handleLogout();
-        return;
+      if (err.status !== 401) {
+        setBookingsError(err.message);
       }
-      setBookingsError(err.message);
     } finally {
       setLoadingBookings(false);
     }
-  }, [token, handleLogout]);
+  }, [token]);
 
   useEffect(() => {
     loadEvents(null);
@@ -119,11 +131,12 @@ export default function App() {
   const handleLoginSuccess = (newToken) => {
     storeToken(newToken);
     setToken(newToken);
+    navigate("/");
   };
 
-  const handleSwitchTab = async (tab) => {
-    setActiveTab(tab);
-    if (tab === "bookings") {
+  const handleSwitchRoute = async (path) => {
+    navigate(path);
+    if (path === "/bookings") {
       await loadMyBookings();
     } else {
       await loadEvents();
@@ -151,11 +164,9 @@ export default function App() {
       }
       await loadEvents();
     } catch (err) {
-      if (err.status === 401) {
-        handleLogout();
-        return;
+      if (err.status !== 401) {
+        setActionError(err.message);
       }
-      setActionError(err.message);
     } finally {
       setDeletingId(null);
     }
@@ -177,11 +188,9 @@ export default function App() {
       await loadEvents();
       return true;
     } catch (err) {
-      if (err.status === 401) {
-        handleLogout();
-        return false;
+      if (err.status !== 401) {
+        setActionError(err.message);
       }
-      setActionError(err.message);
       return false;
     } finally {
       setBookingId(null);
@@ -202,11 +211,9 @@ export default function App() {
       await loadEvents();
       return true;
     } catch (err) {
-      if (err.status === 401) {
-        handleLogout();
-        return false;
+      if (err.status !== 401) {
+        setActionError(err.message);
       }
-      setActionError(err.message);
       return false;
     } finally {
       setAddingSeatsId(null);
@@ -238,9 +245,9 @@ export default function App() {
             <nav className="flex gap-1 rounded-lg bg-slate-100 p-1">
               <button
                 type="button"
-                onClick={() => handleSwitchTab("events")}
+                onClick={() => handleSwitchRoute("/")}
                 className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                  activeTab === "events"
+                  !isBookingsRoute
                     ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
@@ -249,9 +256,9 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => handleSwitchTab("bookings")}
+                onClick={() => handleSwitchRoute("/bookings")}
                 className={`rounded-md px-3 py-1 text-xs font-medium transition ${
-                  activeTab === "bookings"
+                  isBookingsRoute
                     ? "bg-white text-slate-900 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
@@ -274,55 +281,81 @@ export default function App() {
       </header>
 
       {!token ? (
-        <AuthForm onLoginSuccess={handleLoginSuccess} />
-      ) : activeTab === "bookings" ? (
-        <section>
-          <h2 className="mb-4 text-xl font-semibold text-slate-900">
-            My Bookings
-          </h2>
-          <MyBookingsList
-            bookings={myBookings}
-            loading={loadingBookings}
-            error={bookingsError}
+        <Routes>
+          <Route
+            path="/"
+            element={<AuthForm onLoginSuccess={handleLoginSuccess} />}
           />
-        </section>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       ) : (
-        <div className="space-y-8">
-          {isAdmin && (
-            <EventForm
-              token={token}
-              editingEvent={editingEvent}
-              onCancelEdit={() => setEditingEvent(null)}
-              onEventSaved={handleEventSaved}
-            />
-          )}
-          <EventSearchForm
-            onSearch={handleSearch}
-            onReset={handleResetSearch}
-            loading={loadingEvents}
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <div className="space-y-8">
+                {isAdmin && (
+                  <EventForm
+                    token={token}
+                    editingEvent={editingEvent}
+                    onCancelEdit={() => setEditingEvent(null)}
+                    onEventSaved={handleEventSaved}
+                  />
+                )}
+                <EventSearchForm
+                  onSearch={handleSearch}
+                  onReset={handleResetSearch}
+                  loading={loadingEvents}
+                />
+                <section>
+                  <h2 className="mb-4 text-xl font-semibold text-slate-900">
+                    Upcoming Events
+                  </h2>
+                  <EventsList
+                    events={events}
+                    loading={loadingEvents}
+                    error={eventsError}
+                    isAdmin={isAdmin}
+                    onEdit={setEditingEvent}
+                    onDelete={handleDeleteEvent}
+                    onBook={handleBookEvent}
+                    onAddSeats={handleAddSeats}
+                    actionError={actionError}
+                    actionNotice={actionNotice}
+                    deletingId={deletingId}
+                    bookingId={bookingId}
+                    addingSeatsId={addingSeatsId}
+                  />
+                </section>
+              </div>
+            }
           />
-          <section>
-            <h2 className="mb-4 text-xl font-semibold text-slate-900">
-              Upcoming Events
-            </h2>
-            <EventsList
-              events={events}
-              loading={loadingEvents}
-              error={eventsError}
-              isAdmin={isAdmin}
-              onEdit={setEditingEvent}
-              onDelete={handleDeleteEvent}
-              onBook={handleBookEvent}
-              onAddSeats={handleAddSeats}
-              actionError={actionError}
-              actionNotice={actionNotice}
-              deletingId={deletingId}
-              bookingId={bookingId}
-              addingSeatsId={addingSeatsId}
-            />
-          </section>
-        </div>
+          <Route
+            path="/bookings"
+            element={
+              <section>
+                <h2 className="mb-4 text-xl font-semibold text-slate-900">
+                  My Bookings
+                </h2>
+                <MyBookingsList
+                  bookings={myBookings}
+                  loading={loadingBookings}
+                  error={bookingsError}
+                />
+              </section>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       )}
     </main>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppShell />
+    </BrowserRouter>
   );
 }
