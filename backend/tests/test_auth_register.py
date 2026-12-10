@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+
+from app.main import create_app
 
 
 def test_register_success_returns_201_without_password(
@@ -86,3 +90,30 @@ def test_register_sending_role_admin_does_not_make_admin(
 
     user = db_session.query(User).filter(User.email == "eve@example.com").one()
     assert user.role != "admin"
+
+
+def test_register_creates_tables_on_app_startup(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from app import database
+
+    db_file = tmp_path / "startup.db"
+    startup_engine = database.create_db_engine(
+        f"sqlite:///{db_file.as_posix()}"
+    )
+    startup_session_factory = database.create_session_factory(startup_engine)
+    monkeypatch.setattr(database, "engine", startup_engine)
+    monkeypatch.setattr(database, "SessionLocal", startup_session_factory)
+
+    try:
+        with TestClient(create_app()) as startup_client:
+            response = startup_client.post(
+                "/api/auth/register",
+                json={
+                    "email": "startup@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+        assert response.status_code == 201
+    finally:
+        startup_engine.dispose()
