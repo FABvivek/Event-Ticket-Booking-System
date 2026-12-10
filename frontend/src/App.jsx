@@ -55,10 +55,16 @@ function AppShell() {
   const [bookingId, setBookingId] = useState(null);
   const [addingSeatsId, setAddingSeatsId] = useState(null);
   const [activeFilters, setActiveFilters] = useState(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   const claims = decodeJwtPayload(token);
   const isAdmin = claims?.role === "admin";
   const isBookingsRoute = location.pathname === "/bookings";
+  const activeFilterCount = activeFilters
+    ? Object.values(activeFilters).filter(
+        (value) => typeof value === "string" && value.trim() !== ""
+      ).length
+    : 0;
 
   const handleLogout = useCallback(() => {
     clearToken();
@@ -74,6 +80,7 @@ function AppShell() {
     setBookingId(null);
     setAddingSeatsId(null);
     setActiveFilters(null);
+    setIsSearchOpen(false);
     setAuthNotice("");
     navigate("/login");
   }, [navigate]);
@@ -247,6 +254,16 @@ function AppShell() {
     await loadEvents(null);
   };
 
+  const handleToggleSearch = async () => {
+    if (isBookingsRoute) {
+      navigate("/");
+      setIsSearchOpen(true);
+      await loadEvents();
+      return;
+    }
+    setIsSearchOpen((prev) => !prev);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur">
@@ -278,6 +295,42 @@ function AppShell() {
 
           {token && (
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                aria-expanded={isSearchOpen && !isBookingsRoute}
+                onClick={handleToggleSearch}
+                className={`focus-ring inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                  isSearchOpen && !isBookingsRoute
+                    ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60"
+                }`}
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <span>Search Events</span>
+                {activeFilterCount > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                      isSearchOpen && !isBookingsRoute
+                        ? "bg-white text-indigo-600"
+                        : "bg-indigo-100 text-indigo-700"
+                    }`}
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
               <nav
                 aria-label="Primary navigation"
                 className="flex gap-1 rounded-xl bg-slate-100 p-1"
@@ -352,6 +405,14 @@ function AppShell() {
               path="/"
               element={
                 <div className="space-y-6">
+                  <EventSearchForm
+                    isOpen={isSearchOpen}
+                    onClose={() => setIsSearchOpen(false)}
+                    onSearch={handleSearch}
+                    onReset={handleResetSearch}
+                    loading={loadingEvents}
+                  />
+
                   <section className="rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 px-6 py-6 text-white shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div>
@@ -379,12 +440,6 @@ function AppShell() {
                       onEventSaved={handleEventSaved}
                     />
                   )}
-
-                  <EventSearchForm
-                    onSearch={handleSearch}
-                    onReset={handleResetSearch}
-                    loading={loadingEvents}
-                  />
 
                   <section>
                     <h2 className="mb-4 text-xl font-bold text-slate-900">
