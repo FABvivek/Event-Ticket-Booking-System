@@ -432,7 +432,7 @@ describe("Auth and Events frontend flows", () => {
     ).toBeInTheDocument();
   });
 
-  it("allows logged-in users to search events with filters and reset", async () => {
+  it("allows logged-in users to open top search, choose search basis filters, search, and reset", async () => {
     const user = userEvent.setup();
     const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
     const initialEvents = [
@@ -475,6 +475,27 @@ describe("Auth and Events frontend flows", () => {
     expect(await screen.findByText("Python Summit")).toBeInTheDocument();
     expect(screen.getByText("Jazz Night")).toBeInTheDocument();
 
+    // Search panel is collapsed behind the top Search Events button initially
+    expect(screen.queryByLabelText(/search name/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/location/i)).not.toBeInTheDocument();
+
+    const searchToggle = screen.getByRole("button", {
+      name: /search events/i,
+    });
+    const header = screen.getByRole("banner");
+    expect(header).toContainElement(searchToggle);
+
+    await user.click(searchToggle);
+
+    // User chooses which search criteria to use
+    expect(screen.queryByLabelText(/search name/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^name$/i }));
+    await user.click(screen.getByRole("button", { name: /^location$/i }));
+    await user.click(screen.getByRole("button", { name: /^event type$/i }));
+    await user.click(screen.getByRole("button", { name: /^date range$/i }));
+    await user.click(screen.getByRole("button", { name: /^price range$/i }));
+
     await user.type(screen.getByLabelText(/search name/i), "python");
     await user.type(screen.getByLabelText(/location/i), "grand");
     await user.type(screen.getByLabelText(/event type/i), "Conference");
@@ -482,6 +503,14 @@ describe("Auth and Events frontend flows", () => {
     await user.type(screen.getByLabelText(/date to/i), "2027-05-31");
     await user.type(screen.getByLabelText(/min price/i), "20");
     await user.type(screen.getByLabelText(/max price/i), "60");
+
+    // Deselecting a basis clears and hides its input so it is not sent
+    await user.click(screen.getByRole("button", { name: /^location$/i }));
+    expect(screen.queryByLabelText(/location/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^location$/i }));
+    expect(screen.getByLabelText(/location/i)).toHaveValue("");
+    await user.type(screen.getByLabelText(/location/i), "grand");
+
     await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     await waitFor(() => {
@@ -536,7 +565,11 @@ describe("Auth and Events frontend flows", () => {
     await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
-    await user.type(await screen.findByLabelText(/date from/i), "2027-06-20");
+    await user.click(
+      await screen.findByRole("button", { name: /search events/i })
+    );
+    await user.click(screen.getByRole("button", { name: /^date range$/i }));
+    await user.type(screen.getByLabelText(/date from/i), "2027-06-20");
     await user.type(screen.getByLabelText(/date to/i), "2027-06-10");
     await user.click(screen.getByRole("button", { name: /^search$/i }));
 
