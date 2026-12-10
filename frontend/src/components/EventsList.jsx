@@ -1,5 +1,17 @@
 import { useState } from "react";
 
+function parsePositiveInt(rawValue) {
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return null;
+  }
+  return parsed;
+}
+
 export default function EventsList({
   events,
   loading,
@@ -8,14 +20,20 @@ export default function EventsList({
   onEdit,
   onDelete,
   onBook,
+  onAddSeats,
   actionError = "",
   actionNotice = "",
   deletingId = null,
   bookingId = null,
+  addingSeatsId = null,
 }) {
   const [activeBookingEventId, setActiveBookingEventId] = useState(null);
   const [ticketInput, setTicketInput] = useState("1");
   const [validationError, setValidationError] = useState("");
+
+  const [activeAddSeatsEventId, setActiveAddSeatsEventId] = useState(null);
+  const [seatsInput, setSeatsInput] = useState("10");
+  const [seatsValidationError, setSeatsValidationError] = useState("");
 
   if (loading) {
     return (
@@ -56,18 +74,22 @@ export default function EventsList({
     setValidationError("");
   };
 
+  const openAddSeatsForm = (eventId) => {
+    setActiveAddSeatsEventId(eventId);
+    setSeatsInput("10");
+    setSeatsValidationError("");
+  };
+
+  const closeAddSeatsForm = () => {
+    setActiveAddSeatsEventId(null);
+    setSeatsInput("10");
+    setSeatsValidationError("");
+  };
+
   const handleBookSubmit = async (e, evt) => {
     e.preventDefault();
-    const trimmed = ticketInput.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      setValidationError(
-        "Please enter a whole number of tickets (at least 1)."
-      );
-      return;
-    }
-
-    const parsed = Number.parseInt(trimmed, 10);
-    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    const parsed = parsePositiveInt(ticketInput);
+    if (parsed === null) {
       setValidationError(
         "Please enter a whole number of tickets (at least 1)."
       );
@@ -78,6 +100,23 @@ export default function EventsList({
     const succeeded = await onBook?.(evt, parsed);
     if (succeeded) {
       closeBookingForm();
+    }
+  };
+
+  const handleAddSeatsSubmit = async (e, evt) => {
+    e.preventDefault();
+    const parsed = parsePositiveInt(seatsInput);
+    if (parsed === null) {
+      setSeatsValidationError(
+        "Please enter a whole number of seats (at least 1)."
+      );
+      return;
+    }
+
+    setSeatsValidationError("");
+    const succeeded = await onAddSeats?.(evt, parsed);
+    if (succeeded) {
+      closeAddSeatsForm();
     }
   };
 
@@ -105,7 +144,9 @@ export default function EventsList({
         {events.map((evt) => {
           const isSoldOut = evt.seats_available === 0;
           const isBooking = bookingId === evt.id;
+          const isAddingSeats = addingSeatsId === evt.id;
           const isEditingBooking = activeBookingEventId === evt.id;
+          const isEditingSeats = activeAddSeatsEventId === evt.id;
 
           return (
             <article
@@ -216,22 +257,84 @@ export default function EventsList({
               </div>
 
               {isAdmin && (
-                <div className="mt-3 flex gap-2 border-t border-slate-100 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => onEdit?.(evt)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deletingId === evt.id}
-                    onClick={() => onDelete?.(evt.id)}
-                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
-                  >
-                    Delete
-                  </button>
+                <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onEdit?.(evt)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAddSeatsForm(evt.id)}
+                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+                    >
+                      Add Seats
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === evt.id}
+                      onClick={() => onDelete?.(evt.id)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                    >
+                      Delete
+                    </button>
+                  </div>
+
+                  {isEditingSeats && (
+                    <form
+                      noValidate
+                      onSubmit={(e) => handleAddSeatsSubmit(e, evt)}
+                      className="space-y-2 rounded-lg bg-slate-50 p-3"
+                    >
+                      <div>
+                        <label
+                          htmlFor={`add-seats-${evt.id}`}
+                          className="mb-1 block text-xs font-medium text-slate-700"
+                        >
+                          Seats to Add
+                        </label>
+                        <input
+                          id={`add-seats-${evt.id}`}
+                          type="text"
+                          inputMode="numeric"
+                          disabled={isAddingSeats}
+                          value={seatsInput}
+                          onChange={(e) => {
+                            setSeatsInput(e.target.value);
+                            if (seatsValidationError) {
+                              setSeatsValidationError("");
+                            }
+                          }}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100"
+                        />
+                      </div>
+                      {seatsValidationError && (
+                        <p role="alert" className="text-xs text-rose-700">
+                          {seatsValidationError}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={isAddingSeats}
+                          className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          Confirm Seats
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isAddingSeats}
+                          onClick={closeAddSeatsForm}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               )}
             </article>

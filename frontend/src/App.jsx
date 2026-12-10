@@ -4,6 +4,7 @@ import AuthForm from "./components/AuthForm";
 import EventForm from "./components/EventForm";
 import EventSearchForm from "./components/EventSearchForm";
 import EventsList from "./components/EventsList";
+import MyBookingsList from "./components/MyBookingsList";
 import { apiRequest } from "./lib/api";
 import {
   clearToken,
@@ -29,14 +30,19 @@ function buildEventsPath(filters) {
 
 export default function App() {
   const [token, setToken] = useState(() => getStoredToken());
+  const [activeTab, setActiveTab] = useState("events");
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState("");
+  const [myBookings, setMyBookings] = useState([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [bookingsError, setBookingsError] = useState("");
   const [editingEvent, setEditingEvent] = useState(null);
   const [actionError, setActionError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
   const [deletingId, setDeletingId] = useState(null);
   const [bookingId, setBookingId] = useState(null);
+  const [addingSeatsId, setAddingSeatsId] = useState(null);
   const [activeFilters, setActiveFilters] = useState(null);
 
   const claims = decodeJwtPayload(token);
@@ -45,13 +51,17 @@ export default function App() {
   const handleLogout = useCallback(() => {
     clearToken();
     setToken(null);
+    setActiveTab("events");
     setEvents([]);
     setEventsError("");
+    setMyBookings([]);
+    setBookingsError("");
     setEditingEvent(null);
     setActionError("");
     setActionNotice("");
     setDeletingId(null);
     setBookingId(null);
+    setAddingSeatsId(null);
     setActiveFilters(null);
   }, []);
 
@@ -82,6 +92,26 @@ export default function App() {
     [token, activeFilters, handleLogout]
   );
 
+  const loadMyBookings = useCallback(async () => {
+    if (!token) {
+      return;
+    }
+    setLoadingBookings(true);
+    setBookingsError("");
+    try {
+      const data = await apiRequest("/api/bookings/me", { token });
+      setMyBookings(data);
+    } catch (err) {
+      if (err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setBookingsError(err.message);
+    } finally {
+      setLoadingBookings(false);
+    }
+  }, [token, handleLogout]);
+
   useEffect(() => {
     loadEvents(null);
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -89,6 +119,15 @@ export default function App() {
   const handleLoginSuccess = (newToken) => {
     storeToken(newToken);
     setToken(newToken);
+  };
+
+  const handleSwitchTab = async (tab) => {
+    setActiveTab(tab);
+    if (tab === "bookings") {
+      await loadMyBookings();
+    } else {
+      await loadEvents();
+    }
   };
 
   const handleEventSaved = async () => {
@@ -149,6 +188,31 @@ export default function App() {
     }
   };
 
+  const handleAddSeats = async (eventItem, seats) => {
+    setActionError("");
+    setActionNotice("");
+    setAddingSeatsId(eventItem.id);
+    try {
+      await apiRequest(`/api/events/${eventItem.id}/add-seats`, {
+        method: "POST",
+        token,
+        body: { seats },
+      });
+      setActionNotice(`Added ${seats} seat(s) to ${eventItem.name}.`);
+      await loadEvents();
+      return true;
+    } catch (err) {
+      if (err.status === 401) {
+        handleLogout();
+        return false;
+      }
+      setActionError(err.message);
+      return false;
+    } finally {
+      setAddingSeatsId(null);
+    }
+  };
+
   const handleSearch = async (filters) => {
     setActionError("");
     setActionNotice("");
@@ -170,7 +234,31 @@ export default function App() {
           Event Ticket Booking System
         </h1>
         {token && (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <nav className="flex gap-1 rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchTab("events")}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                  activeTab === "events"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Events
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchTab("bookings")}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                  activeTab === "bookings"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                My Bookings
+              </button>
+            </nav>
             <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-slate-700">
               {claims?.role || "user"}
             </span>
@@ -187,6 +275,17 @@ export default function App() {
 
       {!token ? (
         <AuthForm onLoginSuccess={handleLoginSuccess} />
+      ) : activeTab === "bookings" ? (
+        <section>
+          <h2 className="mb-4 text-xl font-semibold text-slate-900">
+            My Bookings
+          </h2>
+          <MyBookingsList
+            bookings={myBookings}
+            loading={loadingBookings}
+            error={bookingsError}
+          />
+        </section>
       ) : (
         <div className="space-y-8">
           {isAdmin && (
@@ -214,10 +313,12 @@ export default function App() {
               onEdit={setEditingEvent}
               onDelete={handleDeleteEvent}
               onBook={handleBookEvent}
+              onAddSeats={handleAddSeats}
               actionError={actionError}
               actionNotice={actionNotice}
               deletingId={deletingId}
               bookingId={bookingId}
+              addingSeatsId={addingSeatsId}
             />
           </section>
         </div>
