@@ -1,10 +1,17 @@
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
+import threading
 
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy.orm import Session
 
+from app import database
+from app.database import Base, get_db
+from app.main import create_app
 from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
@@ -276,3 +283,110 @@ def test_changing_event_price_later_does_not_change_booking_total_price(
     db_session.expire_all()
     booking = db_session.query(Booking).filter(Booking.id == booking_id).one()
     assert booking.total_price == Decimal("80.00")
+
+
+def test_concurrent_bookings_never_oversell_or_go_negative(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "concurrent_booking.db"
+    engine = database.create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    session_factory = database.create_session_factory(engine)
+    Base.metadata.create_all(bind=engine)
+
+    app = create_app()
+
+    def override_get_db() -> Generator[Session, None, None]:
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    initial_seats = 5
+    num_requests = 15
+
+    try:
+        setup_db = session_factory()
+        try:
+            event = Event(
+                event_code="CONC-EVT-1",
+                name="Concurrent Concert",
+                venue="Main Hall",
+                category="Music",
+                starts_at=datetime.now(timezone.utc) + timedelta(days=5),
+                ticket_price=Decimal("30.00"),
+                seats_available=initial_seats,
+            )
+            setup_db.add(event)
+            setup_db.commit()
+            setup_db.refresh(event)
+            event_id = event.id
+        finally:
+            setup_db.close()
+
+        with TestClient(app) as setup_client:
+            tokens: list[str] = []
+            for idx in range(num_requests):
+                email = f"conc_user_{idx}@example.com"
+                reg_res = setup_client.post(
+                    "/api/auth/register",
+                    json={"email": email, "password": "StrongPassword123"},
+                )
+                assert reg_res.status_code == 201
+                login_res = setup_client.post(
+                    "/api/auth/login",
+                    json={"email": email, "password": "StrongPassword123"},
+                )
+                assert login_res.status_code == 200
+                tokens.append(login_res.json()["access_token"])
+
+        barrier = threading.Barrier(num_requests)
+
+        def send_booking(token: str) -> tuple[int, int]:
+            with TestClient(app, raise_server_exceptions=False) as req_client:
+                barrier.wait(timeout=10)
+                res = req_client.post(
+                    f"/api/events/{event_id}/book",
+                    json={"tickets": 1},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                booked = res.json()["tickets"] if res.status_code == 201 else 0
+                return res.status_code, booked
+
+        with ThreadPoolExecutor(max_workers=num_requests) as pool:
+            results = list(pool.map(send_booking, tokens))
+
+        statuses = [status_code for status_code, _ in results]
+        assert all(status_code in (201, 409) for status_code in statuses), (
+            f"Unexpected status codes: {statuses}"
+        )
+
+        succeeded_tickets = sum(booked for _, booked in results)
+        assert succeeded_tickets <= initial_seats
+        assert succeeded_tickets == initial_seats
+
+        verify_db = session_factory()
+        try:
+            refreshed_event = (
+                verify_db.query(Event).filter(Event.id == event_id).one()
+            )
+            bookings = (
+                verify_db.query(Booking)
+                .filter(Booking.event_id == event_id)
+                .all()
+            )
+            db_booked_tickets = sum(b.tickets for b in bookings)
+
+            assert refreshed_event.seats_available >= 0
+            assert db_booked_tickets <= initial_seats
+            assert db_booked_tickets == succeeded_tickets
+            assert refreshed_event.seats_available == (
+                initial_seats - db_booked_tickets
+            )
+        finally:
+            verify_db.close()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
