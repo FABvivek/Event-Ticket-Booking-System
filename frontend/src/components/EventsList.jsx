@@ -13,7 +13,9 @@ export default function EventsList({
   deletingId = null,
   bookingId = null,
 }) {
-  const [ticketCounts, setTicketCounts] = useState({});
+  const [activeBookingEventId, setActiveBookingEventId] = useState(null);
+  const [ticketInput, setTicketInput] = useState("1");
+  const [validationError, setValidationError] = useState("");
 
   if (loading) {
     return (
@@ -42,17 +44,40 @@ export default function EventsList({
     );
   }
 
-  const handleTicketChange = (eventId, value) => {
-    setTicketCounts((prev) => ({ ...prev, [eventId]: value }));
+  const openBookingForm = (eventId) => {
+    setActiveBookingEventId(eventId);
+    setTicketInput("1");
+    setValidationError("");
+  };
+
+  const closeBookingForm = () => {
+    setActiveBookingEventId(null);
+    setTicketInput("1");
+    setValidationError("");
   };
 
   const handleBookSubmit = async (e, evt) => {
     e.preventDefault();
-    const rawValue = ticketCounts[evt.id] ?? "1";
-    const parsed = Number(rawValue);
+    const trimmed = ticketInput.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setValidationError(
+        "Please enter a whole number of tickets (at least 1)."
+      );
+      return;
+    }
+
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      setValidationError(
+        "Please enter a whole number of tickets (at least 1)."
+      );
+      return;
+    }
+
+    setValidationError("");
     const succeeded = await onBook?.(evt, parsed);
     if (succeeded) {
-      setTicketCounts((prev) => ({ ...prev, [evt.id]: "1" }));
+      closeBookingForm();
     }
   };
 
@@ -80,6 +105,7 @@ export default function EventsList({
         {events.map((evt) => {
           const isSoldOut = evt.seats_available === 0;
           const isBooking = bookingId === evt.id;
+          const isEditingBooking = activeBookingEventId === evt.id;
 
           return (
             <article
@@ -125,36 +151,69 @@ export default function EventsList({
                 </div>
               </dl>
 
-              <form
-                onSubmit={(e) => handleBookSubmit(e, evt)}
-                className="mt-4 flex items-end gap-2 border-t border-slate-100 pt-3"
-              >
-                <div className="flex-1">
-                  <label
-                    htmlFor={`book-tickets-${evt.id}`}
-                    className="mb-1 block text-xs font-medium text-slate-700"
-                  >
-                    Tickets
-                  </label>
-                  <input
-                    id={`book-tickets-${evt.id}`}
-                    type="number"
-                    min="1"
-                    step="1"
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                {!isEditingBooking ? (
+                  <button
+                    type="button"
                     disabled={isSoldOut || isBooking}
-                    value={ticketCounts[evt.id] ?? "1"}
-                    onChange={(e) => handleTicketChange(evt.id, e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={isSoldOut || isBooking}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Book
-                </button>
-              </form>
+                    onClick={() => openBookingForm(evt.id)}
+                    className="w-full rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Book
+                  </button>
+                ) : (
+                  <form
+                    noValidate
+                    onSubmit={(e) => handleBookSubmit(e, evt)}
+                    className="space-y-2"
+                  >
+                    <div>
+                      <label
+                        htmlFor={`book-tickets-${evt.id}`}
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
+                        Tickets
+                      </label>
+                      <input
+                        id={`book-tickets-${evt.id}`}
+                        type="text"
+                        inputMode="numeric"
+                        disabled={isBooking}
+                        value={ticketInput}
+                        onChange={(e) => {
+                          setTicketInput(e.target.value);
+                          if (validationError) {
+                            setValidationError("");
+                          }
+                        }}
+                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100"
+                      />
+                    </div>
+                    {validationError && (
+                      <p role="alert" className="text-xs text-rose-700">
+                        {validationError}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={isBooking}
+                        className="flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        Confirm Booking
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBooking}
+                        onClick={closeBookingForm}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
 
               {isAdmin && (
                 <div className="mt-3 flex gap-2 border-t border-slate-100 pt-3">
