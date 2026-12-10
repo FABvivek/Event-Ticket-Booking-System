@@ -490,3 +490,110 @@ def test_my_bookings_returns_only_own_bookings_newest_first_with_event_details(
     assert bob_res.status_code == 200
     assert len(bob_res.json()) == 1
     assert bob_res.json()[0]["id"] == b_bob_res.json()["id"]
+
+
+def test_many_concurrent_multi_ticket_bookings_never_oversell(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "concurrent_multi_ticket.db"
+    engine = database.create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    session_factory = database.create_session_factory(engine)
+    Base.metadata.create_all(bind=engine)
+
+    app = create_app()
+
+    def override_get_db() -> Generator[Session, None, None]:
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    initial_seats = 5
+    num_requests = 24
+    tickets_per_request = 2
+
+    try:
+        setup_db = session_factory()
+        try:
+            event = Event(
+                event_code="CONC-MULTI-1",
+                name="Last Few Seats Show",
+                venue="Main Hall",
+                category="Music",
+                starts_at=datetime.now(timezone.utc) + timedelta(days=5),
+                ticket_price=Decimal("40.00"),
+                seats_available=initial_seats,
+            )
+            setup_db.add(event)
+            setup_db.commit()
+            setup_db.refresh(event)
+            event_id = event.id
+        finally:
+            setup_db.close()
+
+        with TestClient(app) as setup_client:
+            tokens: list[str] = []
+            for idx in range(num_requests):
+                email = f"multi_conc_{idx}@example.com"
+                reg_res = setup_client.post(
+                    "/api/auth/register",
+                    json={"email": email, "password": "StrongPassword123"},
+                )
+                assert reg_res.status_code == 201
+                login_res = setup_client.post(
+                    "/api/auth/login",
+                    json={"email": email, "password": "StrongPassword123"},
+                )
+                assert login_res.status_code == 200
+                tokens.append(login_res.json()["access_token"])
+
+        barrier = threading.Barrier(num_requests)
+
+        def send_booking(token: str) -> tuple[int, int]:
+            with TestClient(app, raise_server_exceptions=False) as req_client:
+                barrier.wait(timeout=15)
+                res = req_client.post(
+                    f"/api/events/{event_id}/book",
+                    json={"tickets": tickets_per_request},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                booked = res.json()["tickets"] if res.status_code == 201 else 0
+                return res.status_code, booked
+
+        with ThreadPoolExecutor(max_workers=num_requests) as pool:
+            results = list(pool.map(send_booking, tokens))
+
+        statuses = [status_code for status_code, _ in results]
+        assert all(status_code in (201, 409) for status_code in statuses), (
+            f"Unexpected status codes: {statuses}"
+        )
+
+        succeeded_tickets = sum(booked for _, booked in results)
+        assert succeeded_tickets <= initial_seats
+
+        verify_db = session_factory()
+        try:
+            refreshed_event = (
+                verify_db.query(Event).filter(Event.id == event_id).one()
+            )
+            bookings = (
+                verify_db.query(Booking)
+                .filter(Booking.event_id == event_id)
+                .all()
+            )
+            db_booked_tickets = sum(b.tickets for b in bookings)
+
+            assert refreshed_event.seats_available >= 0
+            assert db_booked_tickets <= initial_seats
+            assert db_booked_tickets == succeeded_tickets
+            assert refreshed_event.seats_available == (
+                initial_seats - db_booked_tickets
+            )
+        finally:
+            verify_db.close()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
