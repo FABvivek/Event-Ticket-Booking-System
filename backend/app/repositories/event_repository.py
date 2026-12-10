@@ -1,0 +1,56 @@
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from app.models.event import Event
+
+
+class EventRepository:
+    """Database access layer for event records."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_by_event_code(self, event_code: str) -> Event | None:
+        """Fetch an event by its unique event_code, or return None."""
+        return (
+            self.db.query(Event)
+            .filter(Event.event_code == event_code)
+            .first()
+        )
+
+    def create(
+        self,
+        *,
+        event_code: str,
+        name: str,
+        venue: str,
+        category: str,
+        starts_at: datetime,
+        ticket_price: Decimal,
+        seats_available: int,
+    ) -> Event:
+        """Persist a new event record and return the refreshed instance."""
+        event = Event(
+            event_code=event_code,
+            name=name,
+            venue=venue,
+            category=category,
+            starts_at=starts_at,
+            ticket_price=ticket_price,
+            seats_available=seats_available,
+        )
+        self.db.add(event)
+        self.db.commit()
+        self.db.refresh(event)
+        return event
+
+    def list_upcoming(self, *, now: datetime) -> list[Event]:
+        """Return upcoming events ordered soonest first."""
+        return list(
+            self.db.query(Event)
+            .filter(Event.starts_at > now)
+            .order_by(Event.starts_at.asc())
+            .all()
+        )

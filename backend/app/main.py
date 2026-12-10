@@ -5,8 +5,10 @@ from fastapi import FastAPI
 
 from app import database
 from app.config import get_settings
+from app.models.event import Event  # noqa: F401
 from app.models.user import User  # noqa: F401
 from app.routers.auth import router as auth_router
+from app.routers.events import router as events_router
 
 
 @asynccontextmanager
@@ -25,6 +27,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     application.include_router(auth_router)
+    application.include_router(events_router)
     return application
 
 
