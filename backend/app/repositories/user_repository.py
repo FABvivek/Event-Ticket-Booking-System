@@ -13,6 +13,10 @@ class UserRepository:
         """Fetch a user by email address, or return None if not found."""
         return self.db.query(User).filter(User.email == email).first()
 
+    def get_by_id(self, user_id: int) -> User | None:
+        """Fetch a user by primary key, or return None if not found."""
+        return self.db.query(User).filter(User.id == user_id).first()
+
     def create(
         self, *, email: str, hashed_password: str, role: str = "user"
     ) -> User:

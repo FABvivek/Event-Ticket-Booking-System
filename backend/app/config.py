@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     app_name: str = "Event Ticket Booking System"
     database_url: str = "sqlite:///./app.db"
     debug: bool = False
+    jwt_secret_key: str = "dev-only-secret-key-change-in-production-32bytes"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -18,3 +18,17 @@ class UserResponse(BaseModel):
     role: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LoginRequest(BaseModel):
+    """Payload for logging in with email and password."""
+
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    """JWT access token response returned upon authentication."""
+
+    access_token: str
+    token_type: str = "bearer"
