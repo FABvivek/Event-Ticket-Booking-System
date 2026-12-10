@@ -16,6 +16,9 @@ export default function App() {
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState("");
+  const [editingEvent, setEditingEvent] = useState(null);
+  const [actionError, setActionError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
 
   const claims = decodeJwtPayload(token);
   const isAdmin = claims?.role === "admin";
@@ -25,6 +28,9 @@ export default function App() {
     setToken(null);
     setEvents([]);
     setEventsError("");
+    setEditingEvent(null);
+    setActionError("");
+    setDeletingId(null);
   }, []);
 
   const loadEvents = useCallback(async () => {
@@ -56,6 +62,35 @@ export default function App() {
     setToken(newToken);
   };
 
+  const handleEventSaved = async () => {
+    setEditingEvent(null);
+    setActionError("");
+    await loadEvents();
+  };
+
+  const handleDeleteEvent = async (eventId) => {
+    setActionError("");
+    setDeletingId(eventId);
+    try {
+      await apiRequest(`/api/events/${eventId}`, {
+        method: "DELETE",
+        token,
+      });
+      if (editingEvent?.id === eventId) {
+        setEditingEvent(null);
+      }
+      await loadEvents();
+    } catch (err) {
+      if (err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setActionError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <main className="mx-auto max-w-4xl p-6">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
@@ -82,7 +117,14 @@ export default function App() {
         <AuthForm onLoginSuccess={handleLoginSuccess} />
       ) : (
         <div className="space-y-8">
-          {isAdmin && <EventForm token={token} onEventCreated={loadEvents} />}
+          {isAdmin && (
+            <EventForm
+              token={token}
+              editingEvent={editingEvent}
+              onCancelEdit={() => setEditingEvent(null)}
+              onEventSaved={handleEventSaved}
+            />
+          )}
           <section>
             <h2 className="mb-4 text-xl font-semibold text-slate-900">
               Upcoming Events
@@ -91,6 +133,11 @@ export default function App() {
               events={events}
               loading={loadingEvents}
               error={eventsError}
+              isAdmin={isAdmin}
+              onEdit={setEditingEvent}
+              onDelete={handleDeleteEvent}
+              actionError={actionError}
+              deletingId={deletingId}
             />
           </section>
         </div>

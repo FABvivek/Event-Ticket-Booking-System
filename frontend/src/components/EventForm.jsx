@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { apiRequest } from "../lib/api";
 
@@ -12,10 +12,43 @@ const INITIAL_FORM = {
   seatsAvailable: "",
 };
 
-export default function EventForm({ token, onEventCreated }) {
+function toDateTimeLocal(isoString) {
+  if (!isoString) {
+    return "";
+  }
+  const date = new Date(isoString);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export default function EventForm({
+  token,
+  editingEvent = null,
+  onCancelEdit,
+  onEventSaved,
+}) {
   const [form, setForm] = useState(INITIAL_FORM);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setError("");
+    if (editingEvent) {
+      setForm({
+        eventCode: editingEvent.event_code,
+        name: editingEvent.name,
+        venue: editingEvent.venue,
+        category: editingEvent.category,
+        startsAt: toDateTimeLocal(editingEvent.starts_at),
+        ticketPrice: String(editingEvent.ticket_price),
+        seatsAvailable: String(editingEvent.seats_available),
+      });
+    } else {
+      setForm(INITIAL_FORM);
+    }
+  }, [editingEvent]);
 
   const updateField = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
@@ -28,21 +61,32 @@ export default function EventForm({ token, onEventCreated }) {
 
     try {
       const startsAtIso = new Date(form.startsAt).toISOString();
-      await apiRequest("/api/events", {
-        method: "POST",
-        token,
-        body: {
-          event_code: form.eventCode.trim(),
-          name: form.name.trim(),
-          venue: form.venue.trim(),
-          category: form.category.trim(),
-          starts_at: startsAtIso,
-          ticket_price: form.ticketPrice,
-          seats_available: Number.parseInt(form.seatsAvailable, 10),
-        },
-      });
+      const payload = {
+        event_code: form.eventCode.trim(),
+        name: form.name.trim(),
+        venue: form.venue.trim(),
+        category: form.category.trim(),
+        starts_at: startsAtIso,
+        ticket_price: form.ticketPrice,
+        seats_available: Number.parseInt(form.seatsAvailable, 10),
+      };
+
+      if (editingEvent) {
+        await apiRequest(`/api/events/${editingEvent.id}`, {
+          method: "PUT",
+          token,
+          body: payload,
+        });
+      } else {
+        await apiRequest("/api/events", {
+          method: "POST",
+          token,
+          body: payload,
+        });
+      }
+
       setForm(INITIAL_FORM);
-      await onEventCreated();
+      await onEventSaved();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -52,9 +96,20 @@ export default function EventForm({ token, onEventCreated }) {
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold text-slate-900">
-        Create Event
-      </h2>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-slate-900">
+          {editingEvent ? "Edit Event" : "Create Event"}
+        </h2>
+        {editingEvent && (
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
 
       {error && (
         <div
@@ -201,7 +256,7 @@ export default function EventForm({ token, onEventCreated }) {
             disabled={submitting}
             className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
           >
-            Create Event
+            {editingEvent ? "Update Event" : "Create Event"}
           </button>
         </div>
       </form>
