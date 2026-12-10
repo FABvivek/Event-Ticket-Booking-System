@@ -293,3 +293,221 @@ def test_list_events_returns_only_upcoming_soonest_first(
         parsed = datetime.fromisoformat(event["starts_at"])
         assert parsed.tzinfo is not None
         assert parsed.utcoffset() == timedelta(0)
+
+
+def test_update_event_requires_admin(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_put_auth@example.com", role="admin"
+    )
+    user_token = _register_and_login(
+        client, db_session, email="user_put_auth@example.com", role="user"
+    )
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="PUT-AUTH-1"),
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    unauth_res = client.put(
+        f"/api/events/{event_id}",
+        json=_valid_event_payload(event_code="PUT-AUTH-1"),
+    )
+    user_res = client.put(
+        f"/api/events/{event_id}",
+        json=_valid_event_payload(event_code="PUT-AUTH-1"),
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert unauth_res.status_code == 401
+    assert user_res.status_code == 403
+
+
+def test_delete_event_requires_admin(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_del_auth@example.com", role="admin"
+    )
+    user_token = _register_and_login(
+        client, db_session, email="user_del_auth@example.com", role="user"
+    )
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="DEL-AUTH-1"),
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    unauth_res = client.delete(f"/api/events/{event_id}")
+    user_res = client.delete(
+        f"/api/events/{event_id}",
+        headers={"Authorization": f"Bearer {user_token}"},
+    )
+
+    assert unauth_res.status_code == 401
+    assert user_res.status_code == 403
+
+
+def test_update_and_delete_missing_event_return_404(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_missing@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    put_res = client.put(
+        "/api/events/99999",
+        json=_valid_event_payload(event_code="MISSING-1"),
+        headers=headers,
+    )
+    del_res = client.delete("/api/events/99999", headers=headers)
+
+    assert put_res.status_code == 404
+    assert del_res.status_code == 404
+
+
+def test_update_event_keeping_own_code_succeeds(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_keep_code@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="KEEP-CODE-1"),
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    new_time = (datetime.now(timezone.utc) + timedelta(days=14)).isoformat()
+    update_res = client.put(
+        f"/api/events/{event_id}",
+        json=_valid_event_payload(
+            event_code="KEEP-CODE-1",
+            name="Updated Summit",
+            venue="Auditorium B",
+            category="Workshop",
+            starts_at=new_time,
+            ticket_price="79.50",
+            seats_available=80,
+        ),
+        headers=headers,
+    )
+
+    assert update_res.status_code == 200
+    data = update_res.json()
+    assert data["id"] == event_id
+    assert data["event_code"] == "KEEP-CODE-1"
+    assert data["name"] == "Updated Summit"
+    assert data["venue"] == "Auditorium B"
+    assert data["category"] == "Workshop"
+    assert Decimal(str(data["ticket_price"])) == Decimal("79.50")
+    assert data["seats_available"] == 80
+    parsed = datetime.fromisoformat(data["starts_at"])
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset() == timedelta(0)
+
+
+def test_update_event_changing_to_another_events_code_returns_409(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_conflict@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    res_a = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="CODE-A"),
+        headers=headers,
+    )
+    res_b = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="CODE-B"),
+        headers=headers,
+    )
+    assert res_a.status_code == 201
+    assert res_b.status_code == 201
+    event_b_id = res_b.json()["id"]
+
+    conflict_res = client.put(
+        f"/api/events/{event_b_id}",
+        json=_valid_event_payload(event_code="CODE-A", name="Changed"),
+        headers=headers,
+    )
+
+    assert conflict_res.status_code == 409
+
+
+def test_delete_event_without_bookings_succeeds(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_del_ok@example.com", role="admin"
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="DEL-OK-1"),
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    del_res = client.delete(f"/api/events/{event_id}", headers=headers)
+    assert del_res.status_code == 204
+
+    again_res = client.delete(f"/api/events/{event_id}", headers=headers)
+    assert again_res.status_code == 404
+
+    list_res = client.get("/api/events", headers=headers)
+    assert list_res.status_code == 200
+    assert all(evt["id"] != event_id for evt in list_res.json())
+
+
+def test_delete_event_with_booking_returns_409_and_keeps_history(
+    client: TestClient, db_session: Session
+) -> None:
+    admin_token = _register_and_login(
+        client, db_session, email="admin_del_booked@example.com", role="admin"
+    )
+    _register_and_login(
+        client, db_session, email="booker@example.com", role="user"
+    )
+    user = db_session.query(User).filter(User.email == "booker@example.com").one()
+
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    create_res = client.post(
+        "/api/events",
+        json=_valid_event_payload(event_code="BOOKED-EVT-1"),
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    event_id = create_res.json()["id"]
+
+    from app.models.booking import Booking
+    from app.models.event import Event
+
+    booking = Booking(user_id=user.id, event_id=event_id)
+    db_session.add(booking)
+    db_session.commit()
+
+    del_res = client.delete(f"/api/events/{event_id}", headers=headers)
+    assert del_res.status_code == 409
+
+    db_session.expire_all()
+    assert db_session.query(Event).filter(Event.id == event_id).first() is not None
+    assert (
+        db_session.query(Booking)
+        .filter(Booking.event_id == event_id)
+        .first()
+        is not None
+    )
