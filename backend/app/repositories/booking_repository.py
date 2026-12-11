@@ -68,3 +68,57 @@ class BookingRepository:
             (booking, event_name, event_starts_at)
             for booking, event_name, event_starts_at in rows
         ]
+
+    def get_booking_with_event(
+        self, booking_id: int
+    ) -> tuple[Booking, Event] | None:
+        """Fetch a booking together with its associated event."""
+        row = (
+            self.db.query(Booking, Event)
+            .join(Event, Booking.event_id == Event.id)
+            .filter(Booking.id == booking_id)
+            .first()
+        )
+        if row is None:
+            return None
+        return row[0], row[1]
+
+    def cancel_booking_atomic(
+        self,
+        *,
+        booking_id: int,
+        event_id: int,
+        tickets: int,
+    ) -> Booking | None:
+        """Conditionally cancel a confirmed booking and return seats atomically."""
+        if self.db.in_transaction():
+            # Release any prior read transaction so concurrent threads do not
+            # deadlock upgrading SHARED locks to RESERVED write locks in SQLite.
+            self.db.rollback()
+
+        updated_bookings = (
+            self.db.query(Booking)
+            .filter(
+                Booking.id == booking_id,
+                Booking.status == "confirmed",
+            )
+            .update(
+                {Booking.status: "cancelled"},
+                synchronize_session=False,
+            )
+        )
+        if updated_bookings == 0:
+            self.db.rollback()
+            return None
+
+        self.db.query(Event).filter(Event.id == event_id).update(
+            {Event.seats_available: Event.seats_available + tickets},
+            synchronize_session=False,
+        )
+        self.db.commit()
+
+        cancelled_booking = (
+            self.db.query(Booking).filter(Booking.id == booking_id).one()
+        )
+        self.db.refresh(cancelled_booking)
+        return cancelled_booking

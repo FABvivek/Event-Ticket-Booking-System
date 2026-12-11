@@ -12,7 +12,11 @@ from app.schemas.booking import (
     MyBookingResponse,
 )
 from app.services.booking_service import (
+    BookingAlreadyCancelledError,
+    BookingForbiddenError,
+    BookingNotFoundError,
     BookingService,
+    EventAlreadyStartedError,
     InsufficientSeatsError,
     PastEventBookingError,
 )
@@ -81,3 +85,37 @@ def get_my_bookings(
         )
         for booking, event_name, event_starts_at in rows
     ]
+
+
+@router.post(
+    "/api/bookings/{booking_id}/cancel",
+    response_model=BookingResponse,
+)
+def cancel_booking(
+    booking_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BookingResponse:
+    """Cancel an authenticated user's confirmed upcoming booking."""
+    service = BookingService(BookingRepository(db), EventRepository(db))
+    try:
+        booking = service.cancel_booking(
+            booking_id=booking_id,
+            user_id=current_user.id,
+        )
+    except BookingNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except BookingForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except (BookingAlreadyCancelledError, EventAlreadyStartedError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    return BookingResponse.model_validate(booking)

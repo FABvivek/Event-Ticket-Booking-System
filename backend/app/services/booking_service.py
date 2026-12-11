@@ -15,6 +15,22 @@ class InsufficientSeatsError(Exception):
     """Raised when requested tickets exceed available seats."""
 
 
+class BookingNotFoundError(Exception):
+    """Raised when a booking cannot be found."""
+
+
+class BookingForbiddenError(Exception):
+    """Raised when a user tries to modify another user's booking."""
+
+
+class BookingAlreadyCancelledError(Exception):
+    """Raised when cancelling a booking that is no longer confirmed."""
+
+
+class EventAlreadyStartedError(Exception):
+    """Raised when attempting to cancel a booking after the event starts."""
+
+
 class BookingService:
     """Business logic for booking event tickets."""
 
@@ -67,3 +83,31 @@ class BookingService:
     ) -> list[tuple[Booking, str, datetime]]:
         """Return bookings owned by the given user, newest first."""
         return self.booking_repo.list_by_user_with_event(user_id)
+
+    def cancel_booking(self, *, booking_id: int, user_id: int) -> Booking:
+        """Cancel an owner's confirmed upcoming booking and return its seats."""
+        row = self.booking_repo.get_booking_with_event(booking_id)
+        if row is None:
+            raise BookingNotFoundError(f"Booking {booking_id} not found")
+
+        booking, event = row
+        if booking.user_id != user_id:
+            raise BookingForbiddenError("You can only cancel your own booking")
+
+        if booking.status != "confirmed":
+            raise BookingAlreadyCancelledError("Booking is already cancelled")
+
+        now = datetime.now(timezone.utc)
+        if event.starts_at <= now:
+            raise EventAlreadyStartedError(
+                "Cannot cancel booking after the event has started"
+            )
+
+        cancelled = self.booking_repo.cancel_booking_atomic(
+            booking_id=booking_id,
+            event_id=event.id,
+            tickets=booking.tickets,
+        )
+        if cancelled is None:
+            raise BookingAlreadyCancelledError("Booking is already cancelled")
+        return cancelled
