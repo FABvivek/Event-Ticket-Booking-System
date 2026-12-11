@@ -908,3 +908,253 @@ def test_concurrent_cancels_return_seats_only_once(
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_partial_cancel_reduces_tickets_keeps_confirmed_and_returns_seats(
+    client: TestClient, db_session: Session
+) -> None:
+    _, token = _register_and_login(
+        client, db_session, email="partial_cancel@example.com"
+    )
+    event = _create_upcoming_event(
+        db_session,
+        event_code="PARTIAL-CANCEL-1",
+        ticket_price=Decimal("25.50"),
+        seats_available=20,
+    )
+    book_res = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 10},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert book_res.status_code == 201
+    booking_id = book_res.json()["id"]
+
+    partial_res = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        json={"tickets": 3},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert partial_res.status_code == 200
+    partial_data = partial_res.json()
+    assert partial_data["id"] == booking_id
+    assert partial_data["tickets"] == 7
+    assert Decimal(str(partial_data["total_price"])) == Decimal("178.50")
+    assert partial_data["status"] == "confirmed"
+
+    db_session.expire_all()
+    mid_event = db_session.query(Event).filter(Event.id == event.id).one()
+    assert mid_event.seats_available == 13
+
+    final_res = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        json={"tickets": 7},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert final_res.status_code == 200
+    final_data = final_res.json()
+    assert final_data["status"] == "cancelled"
+
+    db_session.expire_all()
+    end_event = db_session.query(Event).filter(Event.id == event.id).one()
+    assert end_event.seats_available == 20
+
+    after_res = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        json={"tickets": 1},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert after_res.status_code == 409
+
+
+@pytest.mark.parametrize("invalid_tickets", [0, -1, 1.5, "2"])
+def test_partial_cancel_rejects_invalid_ticket_counts_with_422(
+    client: TestClient,
+    db_session: Session,
+    invalid_tickets: object,
+) -> None:
+    _, token = _register_and_login(
+        client, db_session, email="partial_invalid@example.com"
+    )
+    event = _create_upcoming_event(
+        db_session, event_code="PARTIAL-422-1", seats_available=10
+    )
+    book_res = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 5},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert book_res.status_code == 201
+    booking_id = book_res.json()["id"]
+
+    res = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        json={"tickets": invalid_tickets},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 422
+
+    db_session.expire_all()
+    refreshed_booking = (
+        db_session.query(Booking).filter(Booking.id == booking_id).one()
+    )
+    refreshed_event = (
+        db_session.query(Event).filter(Event.id == event.id).one()
+    )
+    assert refreshed_booking.tickets == 5
+    assert refreshed_booking.status == "confirmed"
+    assert refreshed_event.seats_available == 5
+
+
+def test_partial_cancel_rejects_more_tickets_than_booked_with_409(
+    client: TestClient, db_session: Session
+) -> None:
+    _, token = _register_and_login(
+        client, db_session, email="partial_too_many@example.com"
+    )
+    event = _create_upcoming_event(
+        db_session, event_code="PARTIAL-409-1", seats_available=10
+    )
+    book_res = client.post(
+        f"/api/events/{event.id}/book",
+        json={"tickets": 4},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert book_res.status_code == 201
+    booking_id = book_res.json()["id"]
+
+    res = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        json={"tickets": 5},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 409
+
+    db_session.expire_all()
+    refreshed_booking = (
+        db_session.query(Booking).filter(Booking.id == booking_id).one()
+    )
+    refreshed_event = (
+        db_session.query(Event).filter(Event.id == event.id).one()
+    )
+    assert refreshed_booking.tickets == 4
+    assert refreshed_booking.status == "confirmed"
+    assert refreshed_event.seats_available == 6
+
+
+def test_concurrent_partial_cancels_conserve_seats_and_never_over_return(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "concurrent_partial_cancel.db"
+    engine = database.create_db_engine(f"sqlite:///{db_file.as_posix()}")
+    session_factory = database.create_session_factory(engine)
+    Base.metadata.create_all(bind=engine)
+
+    app = create_app()
+
+    def override_get_db() -> Generator[Session, None, None]:
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    capacity = 20
+    booked_tickets = 10
+    cancel_per_request = 4
+    num_requests = 5
+
+    try:
+        with TestClient(app) as setup_client:
+            reg_res = setup_client.post(
+                "/api/auth/register",
+                json={
+                    "email": "conc_partial_cancel@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+            assert reg_res.status_code == 201
+            user_id = reg_res.json()["id"]
+
+            login_res = setup_client.post(
+                "/api/auth/login",
+                json={
+                    "email": "conc_partial_cancel@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+            assert login_res.status_code == 200
+            token = login_res.json()["access_token"]
+
+        setup_db = session_factory()
+        try:
+            event = Event(
+                event_code="CONC-PARTIAL-1",
+                name="Concurrent Partial Cancel",
+                venue="Main Hall",
+                category="Music",
+                starts_at=datetime.now(timezone.utc) + timedelta(days=5),
+                ticket_price=Decimal("20.00"),
+                seats_available=capacity - booked_tickets,
+            )
+            setup_db.add(event)
+            setup_db.flush()
+            booking = Booking(
+                user_id=user_id,
+                event_id=event.id,
+                tickets=booked_tickets,
+                total_price=Decimal("200.00"),
+                booked_at=datetime.now(timezone.utc) - timedelta(hours=1),
+                status="confirmed",
+            )
+            setup_db.add(booking)
+            setup_db.commit()
+            event_id = event.id
+            booking_id = booking.id
+        finally:
+            setup_db.close()
+
+        barrier = threading.Barrier(num_requests)
+
+        def send_partial_cancel(_: int) -> int:
+            with TestClient(app, raise_server_exceptions=False) as req_client:
+                barrier.wait(timeout=10)
+                res = req_client.post(
+                    f"/api/bookings/{booking_id}/cancel",
+                    json={"tickets": cancel_per_request},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                return res.status_code
+
+        with ThreadPoolExecutor(max_workers=num_requests) as pool:
+            statuses = list(pool.map(send_partial_cancel, range(num_requests)))
+
+        assert all(code in (200, 409) for code in statuses), (
+            f"Unexpected status codes: {statuses}"
+        )
+        succeeded = statuses.count(200)
+        assert 1 <= succeeded <= 2
+
+        verify_db = session_factory()
+        try:
+            refreshed_event = (
+                verify_db.query(Event).filter(Event.id == event_id).one()
+            )
+            refreshed_booking = (
+                verify_db.query(Booking).filter(Booking.id == booking_id).one()
+            )
+            returned_seats = succeeded * cancel_per_request
+            assert refreshed_booking.status == "confirmed"
+            assert refreshed_booking.tickets == booked_tickets - returned_seats
+            assert (
+                refreshed_event.seats_available
+                == (capacity - booked_tickets) + returned_seats
+            )
+            assert refreshed_event.seats_available <= capacity
+        finally:
+            verify_db.close()
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()

@@ -972,4 +972,92 @@ describe("Auth and Events frontend flows", () => {
     });
     expect(await screen.findByText(/cancelled booking #5/i)).toBeInTheDocument();
   });
+
+  it("allows user to choose number of tickets to cancel with validation and partial update", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const initialBookings = [
+      {
+        id: 5,
+        user_id: 2,
+        event_id: 10,
+        event_name: "Python Summit",
+        event_starts_at: "2028-05-15T18:30:00Z",
+        tickets: 10,
+        total_price: "250.00",
+        booked_at: "2026-12-11T01:00:00Z",
+        status: "confirmed",
+      },
+    ];
+    const updatedBookings = [
+      {
+        ...initialBookings[0],
+        tickets: 6,
+        total_price: "150.00",
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200))
+      .mockImplementationOnce(() => jsonResponse(initialBookings, 200))
+      .mockImplementationOnce(() =>
+        jsonResponse(updatedBookings[0], 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(updatedBookings, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.click(await screen.findByRole("button", { name: /my bookings/i }));
+    expect(await screen.findByText(/10 ticket\(s\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /cancel booking/i }));
+    const cancelTicketsInput = await screen.findByLabelText(
+      /tickets to cancel/i
+    );
+    expect(cancelTicketsInput).toHaveValue(10);
+
+    for (const invalid of ["0", "-2", "1.5", "11", "abc"]) {
+      await user.clear(cancelTicketsInput);
+      await user.type(cancelTicketsInput, invalid);
+      await user.click(
+        screen.getByRole("button", { name: /confirm cancel/i })
+      );
+      expect(
+        await screen.findByText(/whole number of tickets between 1 and 10/i)
+      ).toBeInTheDocument();
+    }
+
+    expect(
+      globalThis.fetch.mock.calls.some(([url]) => url.includes("/cancel"))
+    ).toBe(false);
+
+    await user.clear(cancelTicketsInput);
+    await user.type(cancelTicketsInput, "4");
+    await user.click(screen.getByRole("button", { name: /confirm cancel/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/bookings/5/cancel",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${userToken}`,
+          }),
+          body: JSON.stringify({ tickets: 4 }),
+        })
+      );
+    });
+
+    expect(await screen.findByText(/6 ticket\(s\)/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/cancelled 4 ticket\(s\).*booking #5/i)
+    ).toBeInTheDocument();
+  });
 });
