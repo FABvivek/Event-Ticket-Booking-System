@@ -106,4 +106,45 @@ describe("Auth pages and protected routes", () => {
       expect(window.location.pathname).toBe("/login");
     });
   });
+
+  it("loads bookings automatically when reloading directly on /bookings", async () => {
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    localStorage.setItem("access_token", userToken);
+    window.history.pushState({}, "", "/bookings");
+
+    const myBookings = [
+      {
+        id: 12,
+        user_id: 2,
+        event_id: 4,
+        event_name: "Python Summit 2027 (Updated)",
+        event_starts_at: "2027-05-16T00:30:00Z",
+        tickets: 13,
+        total_price: "779.87",
+        booked_at: "2026-12-11T08:24:45Z",
+        status: "confirmed",
+      },
+    ];
+
+    globalThis.fetch.mockImplementation((url) => {
+      if (url === "/api/bookings/me") {
+        return jsonResponse(myBookings, 200);
+      }
+      return jsonResponse([], 200);
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByText("Python Summit 2027 (Updated)")
+    ).toBeInTheDocument();
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/bookings/me",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${userToken}`,
+        }),
+      })
+    );
+  });
 });

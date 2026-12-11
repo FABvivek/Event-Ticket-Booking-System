@@ -145,7 +145,14 @@ function AppShell() {
   }, [token]);
 
   useEffect(() => {
-    loadEvents(null);
+    if (!token) {
+      return;
+    }
+    if (isBookingsRoute) {
+      loadMyBookings();
+    } else {
+      loadEvents(null);
+    }
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLoginSuccess = (newToken) => {
