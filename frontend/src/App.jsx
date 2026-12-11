@@ -53,6 +53,7 @@ function AppShell() {
   const [actionNotice, setActionNotice] = useState("");
   const [deletingId, setDeletingId] = useState(null);
   const [bookingId, setBookingId] = useState(null);
+  const [cancellingBookingId, setCancellingBookingId] = useState(null);
   const [addingSeatsId, setAddingSeatsId] = useState(null);
   const [activeFilters, setActiveFilters] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -78,6 +79,7 @@ function AppShell() {
     setActionNotice("");
     setDeletingId(null);
     setBookingId(null);
+    setCancellingBookingId(null);
     setAddingSeatsId(null);
     setActiveFilters(null);
     setIsSearchOpen(false);
@@ -155,6 +157,8 @@ function AppShell() {
   };
 
   const handleSwitchRoute = async (path) => {
+    setActionError("");
+    setActionNotice("");
     navigate(path);
     if (path === "/bookings") {
       await loadMyBookings();
@@ -237,6 +241,30 @@ function AppShell() {
       return false;
     } finally {
       setAddingSeatsId(null);
+    }
+  };
+
+  const handleCancelBooking = async (booking) => {
+    setActionError("");
+    setActionNotice("");
+    setCancellingBookingId(booking.id);
+    try {
+      await apiRequest(`/api/bookings/${booking.id}/cancel`, {
+        method: "POST",
+        token,
+      });
+      setActionNotice(
+        `Cancelled booking #${booking.id} for ${booking.event_name}.`
+      );
+      await loadMyBookings();
+      return true;
+    } catch (err) {
+      if (err.status !== 401) {
+        setActionError(err.message);
+      }
+      return false;
+    } finally {
+      setCancellingBookingId(null);
     }
   };
 
@@ -477,6 +505,12 @@ function AppShell() {
                     bookings={myBookings}
                     loading={loadingBookings}
                     error={bookingsError}
+                    onCancelBooking={handleCancelBooking}
+                    cancellingId={cancellingBookingId}
+                    actionError={actionError}
+                    actionNotice={actionNotice}
+                    onDismissNotice={() => setActionNotice("")}
+                    onDismissError={() => setActionError("")}
                   />
                 </section>
               }
