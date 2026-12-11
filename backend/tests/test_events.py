@@ -1040,3 +1040,64 @@ def test_add_seats_is_atomic_under_concurrent_requests(
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_startup_adds_deleted_at_column_to_legacy_events_table(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import sqlite3
+
+    db_file = tmp_path / "legacy_events.db"
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE events (
+                id INTEGER PRIMARY KEY,
+                event_code VARCHAR(100) NOT NULL UNIQUE,
+                name VARCHAR(255) NOT NULL,
+                venue VARCHAR(255) NOT NULL,
+                category VARCHAR(100) NOT NULL,
+                starts_at DATETIME NOT NULL,
+                ticket_price NUMERIC(10, 2) NOT NULL,
+                seats_available INTEGER NOT NULL
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    startup_engine = database.create_db_engine(
+        f"sqlite:///{db_file.as_posix()}"
+    )
+    startup_session_factory = database.create_session_factory(startup_engine)
+    monkeypatch.setattr(database, "engine", startup_engine)
+    monkeypatch.setattr(database, "SessionLocal", startup_session_factory)
+
+    try:
+        with TestClient(create_app()) as startup_client:
+            reg_res = startup_client.post(
+                "/api/auth/register",
+                json={
+                    "email": "legacy_user@example.com",
+                    "password": "StrongPassword123",
+                },
+            )
+            assert reg_res.status_code == 201
+            token = startup_client.post(
+                "/api/auth/login",
+                json={
+                    "email": "legacy_user@example.com",
+                    "password": "StrongPassword123",
+                },
+            ).json()["access_token"]
+
+            events_res = startup_client.get(
+                "/api/events",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert events_res.status_code == 200
+            assert events_res.json() == []
+    finally:
+        startup_engine.dispose()
