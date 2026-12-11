@@ -102,22 +102,33 @@ class BookingRepository:
         *,
         booking_id: int,
         event_id: int,
-        tickets: int,
+        expected_tickets: int,
+        cancel_tickets: int,
+        new_total_price: Decimal | None,
     ) -> Booking | None:
-        """Conditionally cancel a confirmed booking and return seats atomically."""
+        """Conditionally cancel tickets on a confirmed booking and return seats atomically."""
         if self.db.in_transaction():
             # Release any prior read transaction so concurrent threads do not
             # deadlock upgrading SHARED locks to RESERVED write locks in SQLite.
             self.db.rollback()
+
+        if cancel_tickets == expected_tickets:
+            booking_updates = {Booking.status: "cancelled"}
+        else:
+            booking_updates = {
+                Booking.tickets: expected_tickets - cancel_tickets,
+                Booking.total_price: new_total_price,
+            }
 
         updated_bookings = (
             self.db.query(Booking)
             .filter(
                 Booking.id == booking_id,
                 Booking.status == "confirmed",
+                Booking.tickets == expected_tickets,
             )
             .update(
-                {Booking.status: "cancelled"},
+                booking_updates,
                 synchronize_session=False,
             )
         )
@@ -126,7 +137,7 @@ class BookingRepository:
             return None
 
         self.db.query(Event).filter(Event.id == event_id).update(
-            {Event.seats_available: Event.seats_available + tickets},
+            {Event.seats_available: Event.seats_available + cancel_tickets},
             synchronize_session=False,
         )
         self.db.commit()

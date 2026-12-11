@@ -253,18 +253,26 @@ function AppShell() {
     }
   };
 
-  const handleCancelBooking = async (booking) => {
+  const handleCancelBooking = async (booking, tickets) => {
     setActionError("");
     setActionNotice("");
     setCancellingBookingId(booking.id);
+    const ticketsToCancel = tickets ?? booking.tickets;
     try {
       await apiRequest(`/api/bookings/${booking.id}/cancel`, {
         method: "POST",
         token,
+        body: { tickets: ticketsToCancel },
       });
-      setActionNotice(
-        `Cancelled booking #${booking.id} for ${booking.event_name}.`
-      );
+      if (ticketsToCancel < booking.tickets) {
+        setActionNotice(
+          `Cancelled ${ticketsToCancel} ticket(s) from booking #${booking.id} for ${booking.event_name}.`
+        );
+      } else {
+        setActionNotice(
+          `Cancelled booking #${booking.id} for ${booking.event_name}.`
+        );
+      }
       await loadMyBookings();
       return true;
     } catch (err) {

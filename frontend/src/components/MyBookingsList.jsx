@@ -15,6 +15,18 @@ function BookingSkeleton() {
   );
 }
 
+function parseCancelCount(rawValue, maxTickets) {
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxTickets) {
+    return null;
+  }
+  return parsed;
+}
+
 export default function MyBookingsList({
   bookings,
   loading,
@@ -27,6 +39,8 @@ export default function MyBookingsList({
   onDismissError,
 }) {
   const [confirmingId, setConfirmingId] = useState(null);
+  const [cancelTicketsInput, setCancelTicketsInput] = useState("1");
+  const [cancelValidationError, setCancelValidationError] = useState("");
 
   if (loading) {
     return (
@@ -161,21 +175,69 @@ export default function MyBookingsList({
               {canCancel && onCancelBooking && (
                 <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
                   {isConfirming ? (
-                    <div className="space-y-2.5">
+                    <form
+                      noValidate
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const parsed = parseCancelCount(
+                          cancelTicketsInput,
+                          booking.tickets
+                        );
+                        if (parsed === null) {
+                          setCancelValidationError(
+                            `Please enter a whole number of tickets between 1 and ${booking.tickets}.`
+                          );
+                          return;
+                        }
+                        setCancelValidationError("");
+                        const ok = await onCancelBooking(booking, parsed);
+                        if (ok) {
+                          setConfirmingId(null);
+                          setCancelValidationError("");
+                        }
+                      }}
+                      className="space-y-2.5"
+                    >
                       <p className="text-xs font-medium text-slate-700">
-                        Are you sure you want to cancel this booking and release{" "}
-                        {booking.tickets} seat(s)?
+                        Choose how many tickets to cancel (out of{" "}
+                        {booking.tickets}):
                       </p>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
+                      <div>
+                        <label
+                          htmlFor={`cancel-tickets-${booking.id}`}
+                          className="mb-1 block text-xs font-semibold text-slate-700"
+                        >
+                          Tickets to cancel
+                        </label>
+                        <input
+                          id={`cancel-tickets-${booking.id}`}
+                          type="number"
+                          min={1}
+                          max={booking.tickets}
+                          step={1}
                           disabled={isCancelling}
-                          onClick={async () => {
-                            const ok = await onCancelBooking(booking);
-                            if (ok) {
-                              setConfirmingId(null);
+                          value={cancelTicketsInput}
+                          onChange={(e) => {
+                            setCancelTicketsInput(e.target.value);
+                            if (cancelValidationError) {
+                              setCancelValidationError("");
                             }
                           }}
+                          className="focus-ring w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 disabled:bg-slate-100"
+                        />
+                      </div>
+                      {cancelValidationError && (
+                        <p
+                          role="alert"
+                          className="text-xs font-medium text-rose-700"
+                        >
+                          {cancelValidationError}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          disabled={isCancelling}
                           className="focus-ring rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {isCancelling ? "Cancelling..." : "Confirm Cancel"}
@@ -183,17 +245,24 @@ export default function MyBookingsList({
                         <button
                           type="button"
                           disabled={isCancelling}
-                          onClick={() => setConfirmingId(null)}
+                          onClick={() => {
+                            setConfirmingId(null);
+                            setCancelValidationError("");
+                          }}
                           className="focus-ring rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Keep Booking
                         </button>
                       </div>
-                    </div>
+                    </form>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setConfirmingId(booking.id)}
+                      onClick={() => {
+                        setConfirmingId(booking.id);
+                        setCancelTicketsInput(String(booking.tickets));
+                        setCancelValidationError("");
+                      }}
                       className="focus-ring rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
                     >
                       Cancel Booking

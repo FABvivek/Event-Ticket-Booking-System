@@ -9,6 +9,12 @@ class BookingCreate(BaseModel):
     tickets: StrictInt = Field(gt=0)
 
 
+class BookingCancelRequest(BaseModel):
+    """Optional payload specifying how many tickets to cancel."""
+
+    tickets: StrictInt = Field(gt=0)
+
+
 class BookingResponse(BaseModel):
     """Public booking representation returned by API endpoints."""
 

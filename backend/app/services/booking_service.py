@@ -31,6 +31,10 @@ class EventAlreadyStartedError(Exception):
     """Raised when attempting to cancel a booking after the event starts."""
 
 
+class InvalidCancelTicketCountError(Exception):
+    """Raised when attempting to cancel more tickets than booked."""
+
+
 class BookingService:
     """Business logic for booking event tickets."""
 
@@ -100,8 +104,10 @@ class BookingService:
         )
         return total_confirmed_tickets, rows
 
-    def cancel_booking(self, *, booking_id: int, user_id: int) -> Booking:
-        """Cancel an owner's confirmed upcoming booking and return its seats."""
+    def cancel_booking(
+        self, *, booking_id: int, user_id: int, tickets: int | None = None
+    ) -> Booking:
+        """Cancel all or part of an owner's confirmed upcoming booking."""
         row = self.booking_repo.get_booking_with_event(booking_id)
         if row is None:
             raise BookingNotFoundError(f"Booking {booking_id} not found")
@@ -119,10 +125,25 @@ class BookingService:
                 "Cannot cancel booking after the event has started"
             )
 
+        cancel_tickets = booking.tickets if tickets is None else tickets
+        if cancel_tickets > booking.tickets:
+            raise InvalidCancelTicketCountError(
+                f"Cannot cancel {cancel_tickets} tickets; only {booking.tickets} booked"
+            )
+
+        new_total_price: Decimal | None = None
+        if cancel_tickets < booking.tickets:
+            remaining = booking.tickets - cancel_tickets
+            new_total_price = (
+                booking.total_price * remaining / booking.tickets
+            ).quantize(Decimal("0.01"))
+
         cancelled = self.booking_repo.cancel_booking_atomic(
             booking_id=booking_id,
             event_id=event.id,
-            tickets=booking.tickets,
+            expected_tickets=booking.tickets,
+            cancel_tickets=cancel_tickets,
+            new_total_price=new_total_price,
         )
         if cancelled is None:
             raise BookingAlreadyCancelledError("Booking is already cancelled")

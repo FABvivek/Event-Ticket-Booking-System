@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository
 from app.schemas.booking import (
+    BookingCancelRequest,
     BookingCreate,
     BookingResponse,
     EventBookingItem,
@@ -20,6 +21,7 @@ from app.services.booking_service import (
     BookingService,
     EventAlreadyStartedError,
     InsufficientSeatsError,
+    InvalidCancelTicketCountError,
     PastEventBookingError,
 )
 from app.services.event_service import EventNotFoundError
@@ -95,15 +97,17 @@ def get_my_bookings(
 )
 def cancel_booking(
     booking_id: int,
+    payload: BookingCancelRequest | None = Body(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BookingResponse:
-    """Cancel an authenticated user's confirmed upcoming booking."""
+    """Cancel all or part of an authenticated user's confirmed upcoming booking."""
     service = BookingService(BookingRepository(db), EventRepository(db))
     try:
         booking = service.cancel_booking(
             booking_id=booking_id,
             user_id=current_user.id,
+            tickets=payload.tickets if payload is not None else None,
         )
     except BookingNotFoundError as exc:
         raise HTTPException(
@@ -115,7 +119,11 @@ def cancel_booking(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
-    except (BookingAlreadyCancelledError, EventAlreadyStartedError) as exc:
+    except (
+        BookingAlreadyCancelledError,
+        EventAlreadyStartedError,
+        InvalidCancelTicketCountError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
