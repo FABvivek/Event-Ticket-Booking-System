@@ -171,4 +171,14 @@ Full unedited backend (`pytest -v` with `pytest-cov`) and frontend (`vitest`) te
 - **Claude**
 
 ### Reflection
-<!-- Add your personal reflection here -->
+I used Antigravity to write tests and code and to make commits, and Claude to understand the brief, plan the TDD steps, write prompts and debug problems.
+
+AI made me much faster at project setup, test cases and repetitive code. Working test-first helped me check what it produced, because each behaviour was defined before it was built.
+
+It also showed me that passing tests don't prove the app works. Registration tests passed, but the real app returned a 500 error because the database tables weren't created at startup. We added a test for this and fixed it. Later, CI was still set up for MySQL after the project had moved to SQLite, so I had to correct that.
+
+The decisions I made myself included what tech stack to use, changing the delete rule after trying it, and showing admins who booked and cancelled.
+
+What I would do differently: reviewing each change more carefully before moving on, Document every thing on each step as i go.
+
+The part I understand best is booking and cancellation: how seats go down when a ticket is booked, why the total price is saved at that moment, and how cancelling returns the seats. The part I'm still learning is handling concurrency, where several users try to book the last seats at the same time.
