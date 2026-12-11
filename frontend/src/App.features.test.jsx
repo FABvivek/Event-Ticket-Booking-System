@@ -848,4 +848,128 @@ describe("Auth and Events frontend flows", () => {
 
     expect(await screen.findByText(/35 seats available/i)).toBeInTheDocument();
   });
+
+  it("shows Cancel Booking only for confirmed upcoming bookings, asks confirmation, cancels, and handles errors", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const bookingsInitial = [
+      {
+        id: 5,
+        user_id: 2,
+        event_id: 10,
+        event_name: "Upcoming Confirmed Event",
+        event_starts_at: "2028-05-15T18:30:00Z",
+        tickets: 2,
+        total_price: "99.98",
+        booked_at: "2026-12-11T01:00:00Z",
+        status: "confirmed",
+      },
+      {
+        id: 6,
+        user_id: 2,
+        event_id: 11,
+        event_name: "Already Cancelled Event",
+        event_starts_at: "2028-06-15T18:30:00Z",
+        tickets: 1,
+        total_price: "25.00",
+        booked_at: "2026-12-10T10:00:00Z",
+        status: "cancelled",
+      },
+      {
+        id: 7,
+        user_id: 2,
+        event_id: 12,
+        event_name: "Past Started Event",
+        event_starts_at: "2020-01-15T18:30:00Z",
+        tickets: 1,
+        total_price: "15.00",
+        booked_at: "2020-01-01T10:00:00Z",
+        status: "confirmed",
+      },
+    ];
+    const bookingsAfterCancel = [
+      { ...bookingsInitial[0], status: "cancelled" },
+      bookingsInitial[1],
+      bookingsInitial[2],
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([], 200))
+      .mockImplementationOnce(() => jsonResponse(bookingsInitial, 200))
+      .mockImplementationOnce(() =>
+        jsonResponse(
+          { detail: "Cannot cancel booking after the event has started" },
+          409
+        )
+      )
+      .mockImplementationOnce(() =>
+        jsonResponse(bookingsAfterCancel[0], 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(bookingsAfterCancel, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await user.click(await screen.findByRole("button", { name: /my bookings/i }));
+
+    expect(
+      await screen.findByText("Upcoming Confirmed Event")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Already Cancelled Event")).toBeInTheDocument();
+    expect(screen.getByText("Past Started Event")).toBeInTheDocument();
+
+    // Only the confirmed upcoming booking (#5) shows a Cancel Booking button
+    const cancelButtons = screen.getAllByRole("button", {
+      name: /cancel booking/i,
+    });
+    expect(cancelButtons).toHaveLength(1);
+
+    // Asking for confirmation and aborting via Keep Booking makes no API call
+    await user.click(cancelButtons[0]);
+    expect(
+      await screen.findByRole("button", { name: /confirm cancel/i })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /keep booking/i }));
+    expect(
+      screen.queryByRole("button", { name: /confirm cancel/i })
+    ).not.toBeInTheDocument();
+    expect(
+      globalThis.fetch.mock.calls.some(([url]) => url.includes("/cancel"))
+    ).toBe(false);
+
+    // Confirming when backend rejects shows the 409 error
+    await user.click(screen.getByRole("button", { name: /cancel booking/i }));
+    await user.click(screen.getByRole("button", { name: /confirm cancel/i }));
+    expect(
+      await screen.findByText(/cannot cancel booking after the event has started/i)
+    ).toBeInTheDocument();
+
+    // Confirming successfully posts to /api/bookings/5/cancel and refreshes bookings
+    await user.click(screen.getByRole("button", { name: /confirm cancel/i }));
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/bookings/5/cancel",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${userToken}`,
+          }),
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: /cancel booking/i })
+      ).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/cancelled booking #5/i)).toBeInTheDocument();
+  });
 });
