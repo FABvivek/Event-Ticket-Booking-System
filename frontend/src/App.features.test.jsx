@@ -1060,4 +1060,160 @@ describe("Auth and Events frontend flows", () => {
       await screen.findByText(/cancelled 4 ticket\(s\).*booking #5/i)
     ).toBeInTheDocument();
   });
+
+  it("hides View bookings button for normal users", async () => {
+    const user = userEvent.setup();
+    const userToken = makeJwt({ sub: "2", role: "user", exp: 9999999999 });
+    const upcomingEvents = [
+      {
+        id: 10,
+        event_code: "EVT-001",
+        name: "Python Summit",
+        venue: "Grand Hall",
+        category: "Conference",
+        starts_at: "2027-05-15T18:30:00Z",
+        ticket_price: "49.99",
+        seats_available: 150,
+      },
+    ];
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: userToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse(upcomingEvents, 200));
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "user@example.com");
+    await user.type(screen.getByLabelText(/password/i), "StrongPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText("Python Summit")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /view bookings/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("allows an admin to view event bookings table with loading, empty, and error states", async () => {
+    const user = userEvent.setup();
+    const adminToken = makeJwt({ sub: "1", role: "admin", exp: 9999999999 });
+    const adminEvent = {
+      id: 10,
+      event_code: "EVT-001",
+      name: "Python Summit",
+      venue: "Grand Hall",
+      category: "Conference",
+      starts_at: "2027-05-15T18:30:00Z",
+      ticket_price: "49.99",
+      seats_available: 145,
+    };
+
+    let resolveFirstFetch;
+    const deferredFirstFetch = new Promise((resolve) => {
+      resolveFirstFetch = resolve;
+    });
+
+    globalThis.fetch
+      .mockImplementationOnce(() =>
+        jsonResponse({ access_token: adminToken, token_type: "bearer" }, 200)
+      )
+      .mockImplementationOnce(() => jsonResponse([adminEvent], 200))
+      .mockImplementationOnce(() => deferredFirstFetch)
+      .mockImplementationOnce(() =>
+        jsonResponse({ total_confirmed_tickets: 0, bookings: [] }, 200)
+      )
+      .mockImplementationOnce(() =>
+        jsonResponse({ detail: "Failed to load event bookings" }, 500)
+      );
+
+    render(<App />);
+
+    await user.type(screen.getByLabelText(/email/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "AdminPassword123");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    const viewBookingsBtn = await screen.findByRole("button", {
+      name: /view bookings/i,
+    });
+    await user.click(viewBookingsBtn);
+
+    // Loading state visible while fetch is in flight
+    expect(
+      await screen.findByText(/loading event bookings/i)
+    ).toBeInTheDocument();
+
+    resolveFirstFetch(
+      jsonResponse(
+        {
+          total_confirmed_tickets: 3,
+          bookings: [
+            {
+              id: 21,
+              user_email: "alice@example.com",
+              tickets: 3,
+              total_price: "149.97",
+              booked_at: "2026-12-11T01:00:00Z",
+              status: "confirmed",
+            },
+            {
+              id: 20,
+              user_email: "bob@example.com",
+              tickets: 2,
+              total_price: "99.98",
+              booked_at: "2026-12-10T10:00:00Z",
+              status: "cancelled",
+            },
+          ],
+        },
+        200
+      )
+    );
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/events/10/bookings",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${adminToken}`,
+          }),
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText(/total confirmed tickets:\s*3/i)
+    ).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(table).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /email/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /tickets/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /total price/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /booked at/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /status/i })).toBeInTheDocument();
+
+    expect(screen.getByText("alice@example.com")).toBeInTheDocument();
+    expect(screen.getByText(/149\.97/)).toBeInTheDocument();
+    expect(screen.getByText("confirmed")).toBeInTheDocument();
+    expect(screen.getByText("bob@example.com")).toBeInTheDocument();
+    expect(screen.getByText(/99\.98/)).toBeInTheDocument();
+    expect(screen.getByText("cancelled")).toBeInTheDocument();
+
+    // Empty state
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    await user.click(screen.getByRole("button", { name: /view bookings/i }));
+    expect(
+      await screen.findByText(/total confirmed tickets:\s*0/i)
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(/no bookings for this event/i)
+    ).toBeInTheDocument();
+
+    // Error state
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    await user.click(screen.getByRole("button", { name: /view bookings/i }));
+    expect(
+      await screen.findByText(/failed to load event bookings/i)
+    ).toBeInTheDocument();
+  });
 });
