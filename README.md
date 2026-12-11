@@ -125,6 +125,9 @@ $env:ADMIN_PASSWORD="AdminPassword123"
 - **Schema Migrations**: Tables are created at startup via `Base.metadata.create_all(...)` with an explicit startup check for `events.deleted_at` rather than a full Alembic migration history.
 - **Frontend Admin Route**: Admin event management renders conditionally on `/` for admin tokens rather than on a separate `/admin` route.
 
+### Future Improvements
+- **Event Cancellation**: Allow admins to cancel an event that already has confirmed bookings—blocking new bookings, automatically marking existing bookings as `cancelled`, and notifying users that the event was called off while preserving their booking history.
+
 ---
 
 ## Screenshots
