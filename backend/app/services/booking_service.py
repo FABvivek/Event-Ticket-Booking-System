@@ -79,6 +79,8 @@ class BookingService:
             now=now,
         )
         if booking is None:
+            if self.event_repo.get_by_id(event_id) is None:
+                raise EventNotFoundError(f"Event {event_id} not found")
             raise InsufficientSeatsError("Not enough seats available")
         return booking
 

@@ -85,17 +85,16 @@ class EventService:
         )
 
     def delete_event(self, event_id: int) -> None:
-        """Delete an event unless it has existing booking history."""
-        event = self.event_repo.get_by_id(event_id)
-        if event is None:
+        """Hard-delete empty events or soft-delete events with cancelled bookings."""
+        outcome = self.event_repo.delete_event_atomic(
+            event_id, deleted_at=datetime.now(timezone.utc)
+        )
+        if outcome == "not_found":
             raise EventNotFoundError(f"Event {event_id} not found")
-
-        if self.event_repo.has_bookings(event_id):
+        if outcome == "has_confirmed_bookings":
             raise EventHasBookingsError(
                 "Cannot delete event with existing bookings"
             )
-
-        self.event_repo.delete(event)
 
     def add_seats(self, event_id: int, *, seats: int) -> Event:
         """Atomically add seats to an existing event."""

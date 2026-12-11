@@ -27,3 +27,6 @@ class Event(Base):
         Numeric(10, 2), nullable=False
     )
     seats_available: Mapped[int] = mapped_column(Integer, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), nullable=True, default=None, index=True
+    )

@@ -15,8 +15,12 @@ class EventRepository:
         self.db = db
 
     def get_by_id(self, event_id: int) -> Event | None:
-        """Fetch an event by primary key, or return None."""
-        return self.db.query(Event).filter(Event.id == event_id).first()
+        """Fetch an active (non-deleted) event by primary key, or return None."""
+        return (
+            self.db.query(Event)
+            .filter(Event.id == event_id, Event.deleted_at.is_(None))
+            .first()
+        )
 
     def get_by_event_code(self, event_code: str) -> Event | None:
         """Fetch an event by its unique event_code, or return None."""
@@ -76,25 +80,58 @@ class EventRepository:
         self.db.refresh(event)
         return event
 
-    def has_bookings(self, event_id: int) -> bool:
-        """Return True if the event has any associated bookings."""
-        return (
+    def delete_event_atomic(
+        self, event_id: int, *, deleted_at: datetime
+    ) -> str:
+        """Atomically delete or soft-delete an event if it has no confirmed bookings."""
+        if self.db.in_transaction():
+            self.db.rollback()
+
+        # Acquire a write lock on the event row first so concurrent booking
+        # requests cannot create a confirmed booking mid-delete.
+        locked = (
+            self.db.query(Event)
+            .filter(Event.id == event_id, Event.deleted_at.is_(None))
+            .update({Event.deleted_at: deleted_at}, synchronize_session=False)
+        )
+        if locked == 0:
+            self.db.rollback()
+            return "not_found"
+
+        has_confirmed = (
+            self.db.query(Booking.id)
+            .filter(
+                Booking.event_id == event_id,
+                Booking.status == "confirmed",
+            )
+            .first()
+            is not None
+        )
+        if has_confirmed:
+            self.db.rollback()
+            return "has_confirmed_bookings"
+
+        has_any_booking = (
             self.db.query(Booking.id)
             .filter(Booking.event_id == event_id)
             .first()
             is not None
         )
+        if has_any_booking:
+            self.db.commit()
+            return "soft_deleted"
 
-    def delete(self, event: Event) -> None:
-        """Delete an event record from the database."""
-        self.db.delete(event)
+        self.db.query(Event).filter(Event.id == event_id).delete(
+            synchronize_session=False
+        )
         self.db.commit()
+        return "hard_deleted"
 
     def add_seats_atomic(self, event_id: int, seats: int) -> Event | None:
-        """Atomically increment seats_available for an event."""
+        """Atomically increment seats_available for an active event."""
         updated_rows = (
             self.db.query(Event)
-            .filter(Event.id == event_id)
+            .filter(Event.id == event_id, Event.deleted_at.is_(None))
             .update(
                 {Event.seats_available: Event.seats_available + seats},
                 synchronize_session=False,
@@ -107,10 +144,10 @@ class EventRepository:
         return self.get_by_id(event_id)
 
     def list_upcoming(self, *, now: datetime) -> list[Event]:
-        """Return upcoming events ordered soonest first."""
+        """Return active upcoming events ordered soonest first."""
         return list(
             self.db.query(Event)
-            .filter(Event.starts_at > now)
+            .filter(Event.starts_at > now, Event.deleted_at.is_(None))
             .order_by(Event.starts_at.asc())
             .all()
         )
@@ -127,8 +164,10 @@ class EventRepository:
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
     ) -> list[Event]:
-        """Search upcoming events using database-level filters."""
-        query = self.db.query(Event).filter(Event.starts_at > now)
+        """Search active upcoming events using database-level filters."""
+        query = self.db.query(Event).filter(
+            Event.starts_at > now, Event.deleted_at.is_(None)
+        )
 
         if name is not None:
             query = query.filter(

@@ -24,13 +24,17 @@ class BookingRepository:
         booked_at: datetime,
         now: datetime,
     ) -> Booking | None:
-        """Atomically reserve seats on an upcoming event and persist booking."""
+        """Atomically reserve seats on an active upcoming event and persist booking."""
+        if self.db.in_transaction():
+            self.db.rollback()
+
         updated_rows = (
             self.db.query(Event)
             .filter(
                 Event.id == event_id,
                 Event.seats_available >= tickets,
                 Event.starts_at > now,
+                Event.deleted_at.is_(None),
             )
             .update(
                 {Event.seats_available: Event.seats_available - tickets},
