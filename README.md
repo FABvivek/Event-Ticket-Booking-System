@@ -7,8 +7,12 @@ A full-stack event discovery and ticket booking application built with **FastAPI
 ## Overview
 
 - **Authentication & RBAC**: User registration and JWT login (`HS256`), password hashing via `scrypt`, and role-based access (`user` vs `admin`). Client-supplied `role` values on signup are ignored; admins are provisioned server-side.
-- **Event Catalog & Search**: Admins can create, edit, delete (when no bookings exist), and atomically add seats to events. Authenticated users can browse upcoming events (soonest first) and filter by name, venue, category, date range, and price range via SQL queries.
-- **Ticket Booking**: Authenticated users can book whole-number ticket quantities with atomic seat decrement (preventing overselling), price locking at booking time, past-event rejection, and a **My Bookings** view.
+- **Event Catalog & Search**:
+  - Authenticated users can browse upcoming events (soonest first) and open the top **Search Events** toggle to choose filter criteria (`Name`, `Location`, `Event Type`, `Date Range`, `Price Range`) backed by SQL queries.
+  - Admins can create and edit events, conditionally delete events (hard-deleting empty events, soft-deleting events with only cancelled bookings via `deleted_at`, and rejecting events with confirmed bookings), atomically add seats, and inspect per-event booking rosters.
+- **Ticket Booking & Cancellation**:
+  - Authenticated users can book whole-number ticket quantities with atomic seat decrement (preventing overselling), price locking at booking time, past-event rejection, and a **My Bookings** view (`/bookings`, loaded automatically even on browser refresh).
+  - Booking owners can cancel all or a chosen number of tickets before an event starts, conditionally updating booking status (`confirmed` vs `cancelled`) and proportional `total_price` (`Decimal`) while returning seats atomically in one transaction.
 
 ---
 
@@ -16,21 +20,30 @@ A full-stack event discovery and ticket booking application built with **FastAPI
 
 ### Backend (`backend/`)
 Layered architecture following [AGENTS.md](AGENTS.md):
+- **Startup & App Factory (`app/main.py`)**: FastAPI lifespan handler creates missing tables via `Base.metadata.create_all(...)` and ensures legacy databases receive `events.deleted_at` via `_ensure_event_deleted_at_column()`.
 - **Routers (`app/routers/`)**: HTTP routing, request/response schemas, and HTTP status mapping (`auth.py`, `events.py`, `bookings.py`).
 - **Services (`app/services/`)**: Domain rules and validation (`auth_service.py`, `event_service.py`, `booking_service.py`).
-- **Repositories (`app/repositories/`)**: SQLAlchemy database queries and atomic updates (`user_repository.py`, `event_repository.py`, `booking_repository.py`).
-- **Models & Types (`app/models/`)**: `User`, `Event`, `Booking`, and `UTCDateTime` (`TypeDecorator` preserving UTC timezone awareness).
+- **Repositories (`app/repositories/`)**: SQLAlchemy database queries and atomic single-transaction updates (`user_repository.py`, `event_repository.py`, `booking_repository.py`).
+- **Models & Types (`app/models/`)**: `User`, `Event` (with nullable `deleted_at`), `Booking`, and `UTCDateTime` (`TypeDecorator` preserving UTC timezone awareness).
 - **Schemas (`app/schemas/`)**: Pydantic v2 validation (`StrictInt`, `AwareDatetime`, `Decimal`, blank-text checks, range checks).
 - **Security & Dependencies (`app/core/security.py`, `app/dependencies.py`)**: `scrypt` password hashing, `PyJWT` token creation/verification, `get_current_user`, and `require_admin`.
 
 ### Frontend (`frontend/`)
-- **Routing & State (`src/App.jsx`)**: React Router (`BrowserRouter`) with dedicated `/login`, `/register`, protected `/` (upcoming events, search, booking, admin controls), and `/bookings` (**My Bookings**).
+- **Routing & State (`src/App.jsx`)**: React Router (`BrowserRouter`) with dedicated `/login`, `/register`, protected `/` (upcoming events, top header search toggle, booking modal/forms, admin controls), and `/bookings` (**My Bookings**, automatically loaded on direct reload).
 - **API Client (`src/lib/api.js`, `src/lib/auth.js`)**: Automatically attaches the stored JWT (`Authorization: Bearer ...`) and clears credentials + redirects on `401`.
-- **UI Components (`src/components/`)**: `AuthForm.jsx` (with password visibility toggle), `EventSearchForm.jsx`, `EventForm.jsx`, `EventsList.jsx` (click-to-book + admin Edit/Add Seats/Delete), and `MyBookingsList.jsx`.
+- **UI Components (`src/components/`)**:
+  - `AuthForm.jsx`: Login/registration forms with password visibility toggle (`Show secret` / `Hide secret`).
+  - `EventSearchForm.jsx`: Collapsible top search panel with selectable basis chips (`Name`, `Location`, `Event Type`, `Date Range`, `Price Range`).
+  - `EventForm.jsx`: Admin event creation and editing form.
+  - `EventsList.jsx`: Event cards with availability badges (`Available` / `Limited` / `Sold out`), `Details` modal trigger, inline ticket booking with live estimated total, and admin actions (`Edit`, `Add Seats`, `View bookings`, `Delete`).
+  - `EventDetailsModal.jsx`: Accessible event detail modal.
+  - `EventBookingsModal.jsx`: Admin roster dialog showing `total_confirmed_tickets` and a table of `Email`, `Tickets`, `Total Price`, `Booked At`, and `Status` with loading, empty, and error states.
+  - `MyBookingsList.jsx`: User booking cards with upcoming/past indicators, status badges, and inline **Cancel Booking** confirmation allowing the user to pick how many tickets (`1..booked`) to cancel.
+  - `Toast.jsx`: Dismissible success/error feedback banner.
 
 ### CI (`.github/workflows/ci.yml`)
 - Runs on every `push`:
-  - **Backend job**: Runs `pytest -v` (with `pytest-cov`) and `python -m scripts.create_admin` with a `mysql:8.0` service container.
+  - **Backend job**: Installs `backend/requirements.txt` and runs `pytest -v` (with `pytest-cov`) plus `python -m scripts.create_admin` against SQLite (`sqlite:///./ci_app.db`).
   - **Frontend job**: Runs `npm ci`, `npm test` (Vitest + React Testing Library), and `npm run build` (Vite).
 
 ---
@@ -86,42 +99,43 @@ $env:ADMIN_PASSWORD="AdminPassword123"
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | Public | Register a new `user` account (`201`, `409` duplicate email, `422` validation) |
 | `POST` | `/api/auth/login` | Public | Authenticate and return a Bearer JWT (`200`, `401` invalid credentials) |
-| `GET` | `/api/events` | Logged in | List upcoming events ordered soonest first (`200`, `401`) |
-| `GET` | `/api/events/search` | Logged in | Search upcoming events by `name`, `venue`, `category`, `date_from`, `date_to`, `min_price`, `max_price` (`200`, `422` reversed ranges) |
+| `GET` | `/api/events` | Logged in | List active upcoming events ordered soonest first (`200`, `401`) |
+| `GET` | `/api/events/search` | Logged in | Search active upcoming events by `name`, `venue`, `category`, `date_from`, `date_to`, `min_price`, `max_price` (`200`, `422` reversed ranges) |
 | `POST` | `/api/events` | Admin | Create an event (`201`, `409` duplicate `event_code`, `422` validation) |
-| `PUT` | `/api/events/{event_id}` | Admin | Update an event (`200`, `404` missing, `409` code conflict, `422` validation) |
-| `DELETE` | `/api/events/{event_id}` | Admin | Delete an event with no bookings (`204`, `404` missing, `409` has bookings) |
-| `POST` | `/api/events/{event_id}/add-seats` | Admin | Atomically add seats (`StrictInt > 0`) to an event (`200`, `404`, `422`) |
-| `POST` | `/api/events/{event_id}/book` | Logged in | Atomically book tickets (`StrictInt > 0`), lock `total_price`, and decrement seats (`201`, `400` past event, `404`, `409` insufficient seats, `422`) |
-| `GET` | `/api/bookings/me` | Logged in | List the authenticated user's bookings, newest first, with `event_name` and `event_starts_at` (`200`, `401`) |
+| `PUT` | `/api/events/{event_id}` | Admin | Update an active event (`200`, `404` missing/deleted, `409` code conflict, `422` validation) |
+| `DELETE` | `/api/events/{event_id}` | Admin | Hard-delete if no bookings; soft-delete (`deleted_at`) if only cancelled bookings (`204`); `409` if any confirmed booking exists; `404` if missing/already deleted |
+| `POST` | `/api/events/{event_id}/add-seats` | Admin | Atomically add seats (`StrictInt > 0`) to an active event (`200`, `404`, `422`) |
+| `GET` | `/api/events/{event_id}/bookings` | Admin | Return `total_confirmed_tickets` and newest-first booking list with `user_email`, `tickets`, `total_price`, `booked_at`, `status` (cancelled bookings listed but not totalled; `404` missing) |
+| `POST` | `/api/events/{event_id}/book` | Logged in | Atomically book tickets (`StrictInt > 0`), lock `total_price`, and decrement seats (`201`, `400` past event, `404` missing/deleted, `409` insufficient seats, `422`) |
+| `GET` | `/api/bookings/me` | Logged in | List the authenticated user's bookings, newest first, including history on soft-deleted events (`200`, `401`) |
+| `POST` | `/api/bookings/{booking_id}/cancel` | Owner only | Atomically cancel all or `{"tickets": n}` tickets (`StrictInt > 0`) before event start and return seats (`200`, `403` for non-owners including admins, `404`, `409` already cancelled / event started / exceeds booked, `422`) |
 
 ---
 
 ## Design Decisions & Limitations
 
 ### Design Decisions
-- **Money & Precision**: All prices (`Event.ticket_price`, `Booking.total_price`) use `Decimal` (`Numeric(10, 2)`) rather than floating-point numbers, and `total_price` is captured at booking time so later price edits do not alter past bookings.
+- **Money & Precision**: All prices (`Event.ticket_price`, `Booking.total_price`) use `Decimal` (`Numeric(10, 2)`) rather than floating-point numbers; `total_price` is locked at booking time and recalculated proportionally (`quantize(Decimal("0.01"))`) on partial cancellation.
 - **Timezone-Aware UTC**: Input datetimes require explicit timezone offsets (`AwareDatetime`), are normalized to UTC in schemas/services, and `UTCDateTime` restores UTC `tzinfo` when reading from SQLite.
-- **Atomic Seat Updates**: Both ticket booking (`seats_available >= tickets` + decrement) and admin seat additions use single-statement conditional SQL `UPDATE`s to prevent overselling and lost updates under concurrent requests.
-- **SQL-Level Search**: `/api/events/search` filters directly in SQLAlchemy (`lower(...).contains(...)`, UTC date bounds, `Decimal` price bounds) and is registered before `/{event_id}` routes.
-- **Booking History Preservation**: Events with existing bookings return `409 Conflict` on `DELETE /api/events/{id}` so historical records are never orphaned.
+- **Atomic Concurrency Control**: Seat booking, admin seat addition, full/partial cancellation, and event deletion all use single-transaction conditional SQL `UPDATE`s. `delete_event_atomic` locks the event row first (`deleted_at` tentative update) before checking bookings so concurrent booking and delete requests cannot both succeed.
+- **Conditional Soft Delete & History**: Events with no bookings are removed cleanly; events with only cancelled bookings are soft-deleted (`deleted_at` set), hiding them from lists, searches, bookings, updates, seat additions, and repeat deletes (`404`) while preserving `GET /api/bookings/me` history and keeping `event_code` reserved (`409`). Events with confirmed bookings cannot be deleted (`409`).
+- **Single-Query Event Roster**: `GET /api/events/{event_id}/bookings` joins `Booking` with `User.email` in one SQL query to avoid N+1 lookups and omits `hashed_password`.
 
 ### Limitations
-- **Schema Migrations**: Tables are created at startup via `Base.metadata.create_all(...)` without a migration tool (e.g., Alembic); schema changes to existing local SQLite databases require recreating the database file.
-- **Booking Cancellation**: Cancelling an existing booking is not yet implemented.
-- **Frontend Admin Route**: Admin event management currently renders conditionally on `/` for admin tokens rather than on a separate `/admin` route.
+- **Schema Migrations**: Tables are created at startup via `Base.metadata.create_all(...)` with an explicit startup check for `events.deleted_at` rather than a full Alembic migration history.
+- **Frontend Admin Route**: Admin event management renders conditionally on `/` for admin tokens rather than on a separate `/admin` route.
 
 ---
 
 ## Screenshots
 
-Screenshots are stored in [docs/screenshots/](docs/screenshots/). *(Add captured UI screenshots here.)*
+Screenshots are stored in [docs/screenshots/](docs/screenshots/) *(currently contains `.gitkeep` only — no image files have been added yet)*.
 
 ---
 
 ## Test Report
 
-Full unedited backend (`pytest` + `pytest-cov`) and frontend (`vitest`) test results are available in [docs/test-report.md](docs/test-report.md).
+Full unedited backend (`pytest -v` with `pytest-cov`) and frontend (`vitest`) test results are available in [docs/test-report.md](docs/test-report.md).
 
 ---
 
