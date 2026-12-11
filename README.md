@@ -129,7 +129,33 @@ $env:ADMIN_PASSWORD="AdminPassword123"
 
 ## Screenshots
 
-Screenshots are stored in [docs/screenshots/](docs/screenshots/) *(currently contains `.gitkeep` only — no image files have been added yet)*.
+### Authentication & User Event Discovery
+- **Sign In**:
+  ![Sign In](docs/screenshots/01-login.png)
+- **User Upcoming Events Dashboard**:
+  ![User Upcoming Events Dashboard](docs/screenshots/11-user-events-dashboard.jpg)
+- **Top Header Search — Select Filter Criteria**:
+  ![Top Search Criteria Selector](docs/screenshots/09-search-basis-selector.jpg)
+- **Top Header Search — Active Filter Inputs**:
+  ![Top Search Active Filters](docs/screenshots/10-search-active-filters.jpg)
+
+### User Bookings & Cancellation
+- **My Bookings**:
+  ![My Bookings](docs/screenshots/07-my-bookings.jpg)
+- **Partial & Full Ticket Cancellation Confirmation**:
+  ![Partial Ticket Cancellation](docs/screenshots/08-partial-cancel-tickets.jpg)
+
+### Admin Controls
+- **Create Event**:
+  ![Admin Create Event](docs/screenshots/02-admin-create-event.jpg)
+- **Admin Events List**:
+  ![Admin Events List](docs/screenshots/03-admin-events-list.jpg)
+- **Edit Event**:
+  ![Admin Edit Event](docs/screenshots/04-admin-edit-event.jpg)
+- **Event Bookings Roster Modal (`View bookings`)**:
+  ![Admin View Bookings Table](docs/screenshots/05-admin-view-bookings.png)
+- **Delete Guard Error (`409 Conflict` with Confirmed Bookings)**:
+  ![Admin Delete Conflict](docs/screenshots/06-admin-delete-conflict.png)
 
 ---
 
