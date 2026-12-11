@@ -35,3 +35,21 @@ class MyBookingResponse(BaseModel):
     total_price: Decimal
     booked_at: AwareDatetime
     status: str
+
+
+class EventBookingItem(BaseModel):
+    """Booking entry for an event with the booking user's email."""
+
+    id: int
+    user_email: str
+    tickets: int
+    total_price: Decimal
+    booked_at: AwareDatetime
+    status: str
+
+
+class EventBookingsResponse(BaseModel):
+    """Admin booking summary and roster for an event."""
+
+    total_confirmed_tickets: int
+    bookings: list[EventBookingItem]

@@ -84,6 +84,22 @@ class BookingService:
         """Return bookings owned by the given user, newest first."""
         return self.booking_repo.list_by_user_with_event(user_id)
 
+    def list_event_bookings(
+        self, *, event_id: int
+    ) -> tuple[int, list[tuple[Booking, str]]]:
+        """Return confirmed ticket total and newest-first event bookings."""
+        event = self.event_repo.get_by_id(event_id)
+        if event is None:
+            raise EventNotFoundError(f"Event {event_id} not found")
+
+        rows = self.booking_repo.list_by_event_with_user_email(event_id)
+        total_confirmed_tickets = sum(
+            booking.tickets
+            for booking, _ in rows
+            if booking.status == "confirmed"
+        )
+        return total_confirmed_tickets, rows
+
     def cancel_booking(self, *, booking_id: int, user_id: int) -> Booking:
         """Cancel an owner's confirmed upcoming booking and return its seats."""
         row = self.booking_repo.get_booking_with_event(booking_id)

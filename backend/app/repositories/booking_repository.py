@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.booking import Booking
 from app.models.event import Event
+from app.models.user import User
 
 
 class BookingRepository:
@@ -68,6 +69,19 @@ class BookingRepository:
             (booking, event_name, event_starts_at)
             for booking, event_name, event_starts_at in rows
         ]
+
+    def list_by_event_with_user_email(
+        self, event_id: int
+    ) -> list[tuple[Booking, str]]:
+        """Return an event's bookings with user emails in one query, newest first."""
+        rows = (
+            self.db.query(Booking, User.email)
+            .join(User, Booking.user_id == User.id)
+            .filter(Booking.event_id == event_id)
+            .order_by(Booking.booked_at.desc(), Booking.id.desc())
+            .all()
+        )
+        return [(booking, user_email) for booking, user_email in rows]
 
     def get_booking_with_event(
         self, booking_id: int

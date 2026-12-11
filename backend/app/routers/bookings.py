@@ -2,13 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_admin
 from app.models.user import User
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository
 from app.schemas.booking import (
     BookingCreate,
     BookingResponse,
+    EventBookingItem,
+    EventBookingsResponse,
     MyBookingResponse,
 )
 from app.services.booking_service import (
@@ -119,3 +121,40 @@ def cancel_booking(
             detail=str(exc),
         ) from exc
     return BookingResponse.model_validate(booking)
+
+
+@router.get(
+    "/api/events/{event_id}/bookings",
+    response_model=EventBookingsResponse,
+)
+def get_event_bookings(
+    event_id: int,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> EventBookingsResponse:
+    """List an event's bookings and total confirmed tickets (admin only)."""
+    service = BookingService(BookingRepository(db), EventRepository(db))
+    try:
+        total_confirmed_tickets, rows = service.list_event_bookings(
+            event_id=event_id
+        )
+    except EventNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return EventBookingsResponse(
+        total_confirmed_tickets=total_confirmed_tickets,
+        bookings=[
+            EventBookingItem(
+                id=booking.id,
+                user_email=user_email,
+                tickets=booking.tickets,
+                total_price=booking.total_price,
+                booked_at=booking.booked_at,
+                status=booking.status,
+            )
+            for booking, user_email in rows
+        ],
+    )
