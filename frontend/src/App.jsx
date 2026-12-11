@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 
 import AuthForm from "./components/AuthForm";
+import EventBookingsModal from "./components/EventBookingsModal";
 import EventForm from "./components/EventForm";
 import EventSearchForm from "./components/EventSearchForm";
 import EventsList from "./components/EventsList";
@@ -57,6 +58,10 @@ function AppShell() {
   const [addingSeatsId, setAddingSeatsId] = useState(null);
   const [activeFilters, setActiveFilters] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [viewingBookingsEvent, setViewingBookingsEvent] = useState(null);
+  const [eventBookingsData, setEventBookingsData] = useState(null);
+  const [loadingEventBookings, setLoadingEventBookings] = useState(false);
+  const [eventBookingsError, setEventBookingsError] = useState("");
 
   const claims = decodeJwtPayload(token);
   const isAdmin = claims?.role === "admin";
@@ -83,6 +88,10 @@ function AppShell() {
     setAddingSeatsId(null);
     setActiveFilters(null);
     setIsSearchOpen(false);
+    setViewingBookingsEvent(null);
+    setEventBookingsData(null);
+    setLoadingEventBookings(false);
+    setEventBookingsError("");
     setAuthNotice("");
     navigate("/login");
   }, [navigate]);
@@ -292,6 +301,32 @@ function AppShell() {
     setIsSearchOpen((prev) => !prev);
   };
 
+  const handleViewEventBookings = async (evt) => {
+    setViewingBookingsEvent(evt);
+    setEventBookingsData(null);
+    setEventBookingsError("");
+    setLoadingEventBookings(true);
+    try {
+      const data = await apiRequest(`/api/events/${evt.id}/bookings`, {
+        token,
+      });
+      setEventBookingsData(data);
+    } catch (err) {
+      if (err.status !== 401) {
+        setEventBookingsError(err.message);
+      }
+    } finally {
+      setLoadingEventBookings(false);
+    }
+  };
+
+  const handleCloseEventBookings = () => {
+    setViewingBookingsEvent(null);
+    setEventBookingsData(null);
+    setEventBookingsError("");
+    setLoadingEventBookings(false);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur">
@@ -482,6 +517,7 @@ function AppShell() {
                       onDelete={handleDeleteEvent}
                       onBook={handleBookEvent}
                       onAddSeats={handleAddSeats}
+                      onViewBookings={handleViewEventBookings}
                       actionError={actionError}
                       actionNotice={actionNotice}
                       onDismissNotice={() => setActionNotice("")}
@@ -491,6 +527,14 @@ function AppShell() {
                       addingSeatsId={addingSeatsId}
                     />
                   </section>
+
+                  <EventBookingsModal
+                    event={viewingBookingsEvent}
+                    data={eventBookingsData}
+                    loading={loadingEventBookings}
+                    error={eventBookingsError}
+                    onClose={handleCloseEventBookings}
+                  />
                 </div>
               }
             />

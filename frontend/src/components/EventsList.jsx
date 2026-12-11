@@ -58,6 +58,7 @@ export default function EventsList({
   onDelete,
   onBook,
   onAddSeats,
+  onViewBookings,
   actionError = "",
   actionNotice = "",
   onDismissNotice,
@@ -345,6 +346,13 @@ export default function EventsList({
                         className="focus-ring rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
                       >
                         Add Seats
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onViewBookings?.(evt)}
+                        className="focus-ring rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                      >
+                        View bookings
                       </button>
                       <button
                         type="button"
